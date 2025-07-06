@@ -43,3 +43,12 @@ Whether you're looking to create a simple command or a complex game modification
 
 *   **[[Examples & Recipes|Examples-and-Recipes]]**
     *   A collection of complete, working scripts that demonstrate how to combine different APIs to achieve practical goals.
+
+### External Resources
+
+To help you on your scripting journey, here are some useful external resources:
+
+*   **[W3Schools JavaScript Tutorial](https://www.w3schools.com/js/)**: An excellent resource for learning the fundamentals of JavaScript.
+*   **[GraalJS Reference Manual](https://www.graalvm.org/latest/reference-manual/js/)**: The official documentation for the JavaScript engine MQS uses. Useful for understanding advanced features and compatibility.
+*   **[Fabric Yarn Mappings Browser (1.21.4)](https://maven.fabricmc.net/docs/yarn-1.21.4+build.8/)**: An essential tool for finding the correct names of Minecraft classes, methods, and fields to use in your scripts.
+*   **[ByteBuddy Documentation](https://bytebuddy.net/#/tutorial)**: For the curious, this is the library MQS uses under the hood to power the `HookManager`.

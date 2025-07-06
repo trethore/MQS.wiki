@@ -124,3 +124,7 @@ exportModule(TestHookModule);
 Next, we'll cover the `MQSUtils` library, which provides a set of helpful tools for common tasks.
 
 **➡️ Next Step: [[MQSUtils API|MQSUtils-API]]**
+
+### Under the Hood
+
+For those curious about the underlying technology, the `HookManager` is powered by the **[ByteBuddy](https://bytebuddy.net/#/tutorial)** library, which allows for dynamic Java code generation and modification at runtime.

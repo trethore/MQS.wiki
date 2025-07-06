@@ -4,6 +4,10 @@ Every script you write runs within a carefully configured environment provided b
 
 MQS uses the **GraalJS** engine, which is a high-performance implementation of JavaScript. It supports the modern **ECMAScript 2024** standard, so you can use features like `class`, `const`, `let`, arrow functions, async/await, and more.
 
+> **New to JavaScript or GraalJS?**
+> *   For a great introduction to the language, check out the **[W3Schools JavaScript Tutorial](https://www.w3schools.com/js/)**.
+> *   To learn about the specific features and capabilities of the engine, see the **[Official GraalJS Documentation](https://www.graalvm.org/latest/reference-manual/js/)**.
+
 ---
 
 ### Global Objects & Functions

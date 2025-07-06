@@ -3,6 +3,10 @@ One of the most powerful features of MQS is its deep integration with Java. This
 ### Understanding the Environment
 
 *   **Yarn Mappings:** Minecraft's code is obfuscated. The developer community maintains **Yarn mappings** to give classes, methods, and fields meaningful names (e.g., `net.minecraft.client.MinecraftClient`). MQS is built on these mappings. **You should always use Yarn names** when interacting with Java classes, and MQS will handle the conversion to the actual runtime names for you.
+
+> You can browse all available mappings using the **[Fabric Yarn Mappings Browser (1.21.4)](https://maven.fabricmc.net/docs/yarn-1.21.4+build.8/)**. This is an essential tool for finding the correct class, method, and field names for your scripts.
+
+
 *   **Global Packages:** As mentioned in [[The Scripting Environment|The-Scripting-Environment]], top-level packages like `net.minecraft` are globally available. This means you can often access classes directly without `importClass`.
 
 ---
