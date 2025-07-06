@@ -43,4 +43,4 @@ The console has a unique set of commands that are not available in the regular c
 
 With the console mastered, let's look at how MQS is configured.
 
-**➡️ Next Step: [[Configuration|user/Configuration]]**
+**➡️ Next Step: [[Configuration|Configuration]]**
