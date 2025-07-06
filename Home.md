@@ -9,10 +9,6 @@ Whether you want to simply download and use pre-made scripts from the community 
 *   **Mod Loader:** `Fabric`
 *   **Required Dependency:** `Fabric API`
 
-### Perfomances
-
-If you have issues with perfomances using the mod please take a look on [[Performance-Tuning|Performance-Tuning]]
-
 ### Key Features
 
 *   **Powerful Scripting Engine:** Write modern JavaScript (ECMAScript 2024) using the high-performance GraalJS engine, right inside Minecraft.

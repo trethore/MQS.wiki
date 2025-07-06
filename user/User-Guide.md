@@ -28,7 +28,7 @@ Follow these guides in order to get a complete understanding of how MQS works fr
 6.  **[[The MQS Console|The-MQS-Console]]**
     *   An overview of the advanced console interface and its unique commands for power users and developers.
 
-### Configuration
+### Configuration & Performance
 
 *   **[[Settings Screen|Settings-Screen]]**
     *   An explanation of the global mod settings available in the GUI.
@@ -36,10 +36,13 @@ Follow these guides in order to get a complete understanding of how MQS works fr
 *   **[[Configuration|Configuration]]**
     *   A technical overview of the global and per-script configuration files.
 
+*   **[[Performance Tuning|Performance-Tuning]]**
+    *   **Recommended for all users.** Learn how to add JVM arguments to make your scripts run significantly faster.
+
 ---
 
 ### For Aspiring Developers
 
 Ready to start making your own scripts? Head over to the developer documentation!
 
-**➡️ [[Developer API Reference|API-Reference]]**
+**➡️ [[Developer API Reference|../dev/API-Reference]]**

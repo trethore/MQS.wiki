@@ -6,28 +6,28 @@ For the best performance, especially when running complex scripts, it is **highl
 
 ---
 
-### Recommended Arguments for Developers
+### Recommended Arguments
 
-Add the following arguments to your JVM configuration:
+Add the following arguments to your JVM configuration for a significant performance boost:
 
+```
+--add-modules=jdk.zipfs --add-exports=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED
+```
+*Note: These are standard arguments for modern Java versions on Fabric and are generally safe and beneficial for other mods as well.*
+
+And for MQS specifically:
 ```
 -XX:+EnableJVMCI -XX:+EnableDynamicAgentLoading
 ```
 
-*   **`-XX:+EnableJVMCI`**
-    *   **What it does:** Enables the **Java Virtual Machine Compiler Interface**. This is the key that allows GraalJS to use its high-performance, just-in-time (JIT) compiler.
-    *   **Impact:** This can result in a massive performance boost for your JavaScript code, making your scripts run much faster and smoother. This is the single most important performance flag for MQS.
-
-*   **`-XX:+EnableDynamicAgentLoading`**
-    *   **What it does:** Allows Java agents to be attached to the game after it has already started. MQS uses this for the `HookManager` API.
-    *   **Impact:** This argument is required for the advanced `HookManager.hook()` functionality to work reliably on some newer Java versions.
+*   **`-XX:+EnableJVMCI`**: Enables the **Java Virtual Machine Compiler Interface**. This is the key that allows GraalJS to use its high-performance, just-in-time (JIT) compiler, making scripts run much faster.
+*   **`-XX:+EnableDynamicAgentLoading`**: Required for the advanced `HookManager` API to function correctly. While you may not write hooks yourself, scripts you download might use this feature.
 
 ### Optional Argument to Hide Warnings
 
 If you are unable or do not wish to enable JVMCI, you can hide the performance warning message from your logs with this argument:
 
-*   **`-Dpolyglot.engine.WarnInterpreterOnly=false`**
-    *   **What it does:** Disables the console warning about GraalJS running in the slower interpreted mode.
+*   **`-Dpolyglot.engine.WarnInterpreterOnly=false`**: Disables the console warning about GraalJS running in the slower interpreted mode.
 
 ---
 
@@ -41,14 +41,11 @@ These instructions are for the official Minecraft Launcher. The process is simil
 4.  Click **"More Options"** to reveal the "JVM Arguments" text box.
 5.  In the text box, add the recommended arguments. It's best to add them to the beginning of the line.
 
-**Example:**
+    **Example:**
+    Before:
+    `-Xmx2G ...`
 
-
-
-Before:
-`-Xmx2G ...`
-
-After:
-`-XX:+EnableJVMCI -XX:+EnableDynamicAgentLoading -Xmx2G ...`
+    After:
+    `-XX:+EnableJVMCI -XX:+EnableDynamicAgentLoading -Xmx2G ...`
 
 6.  Click **"Save"** and launch the game. The performance warning should now be gone, and your scripts will run much faster!
