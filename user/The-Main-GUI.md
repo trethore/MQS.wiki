@@ -6,7 +6,7 @@ You can open the main GUI at any time by typing the following command in chat:
 
 `/mqs`
 
-You can also open it by pressing its dedicated keybind. See the [[Keybinds|Keybinds-Screen]] page to learn how to configure it.
+You can also open it by pressing its dedicated keybind. See the [[Keybinds Screen|Keybinds-Screen]] page to learn how to configure it.
 
 ---
 
@@ -60,8 +60,8 @@ From left to right:
 *   **Console** (Icon: 💻): Opens the [[The MQS Console|The-MQS-Console]], a powerful command-line interface for advanced control and debugging.
 *   **All Off**: Immediately disables all currently running scripts. A quick way to turn everything off.
 *   **More Options** (Icon: ⋮): Opens a new screen with more advanced options, including:
-    *   [[Settings|Settings-Screen]]
-    *   [[Keybinds|Keybinds-Screen]]
+    *   [[Settings Screen|Settings-Screen]]
+    *   [[Keybinds Screen|Keybinds-Screen]]
     *   Buttons to open your scripts and configs folders directly on your computer.
     *   A "Create Script" helper.
 
