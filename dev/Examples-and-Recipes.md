@@ -13,7 +13,7 @@ You can copy and paste any of these examples into a new `.js` file in your `scri
 
 class CoordsCommand {
     onEnable() {
-        const cmd = CommandManager.builder('coords')
+        const cmd = CommandManager.literal('coords')
             .executes(ctx => {
                 const player = ctx.getSource().getPlayer();
                 if (!player) {
@@ -43,7 +43,7 @@ exportModule(CoordsCommand);
 
 **Goal:** Draw a green box around all nearby pigs.
 
-**APIs Used:** `EventManager`, `Render3D`
+**APIs Used:** `EventManager`, `MQSUtils.Render3D`
 
 ```javascript
 // @module(main='PigESP', name='Pig ESP', version='1.0.0')
@@ -56,8 +56,8 @@ class PigESP {
     onRender = (context) => {
         const world = MQSUtils.Mc.getWorld().get();
         const player = MQSUtils.Mc.getPlayer().get();
+        if(!world || !player) return;
 
-        // Prepare the render buffer
         const buffer = MQSUtils.Render3D.setupRender(
             net.minecraft.client.gl.ShaderProgramKeys.getRenderTypeLines(),
             net.minecraft.client.render.VertexFormat.DrawMode.LINES,
@@ -72,7 +72,6 @@ class PigESP {
             }
         }
 
-        // Finalize rendering
         MQSUtils.Render3D.endRender(buffer);
     };
 
@@ -97,8 +96,7 @@ exportModule(PigESP);
 ```javascript
 // @module(main='FlyBoost', name='Fly Boost', version='1.0.0')
 
-const KEY_V = 86;
-const StartClientTickEvent = importClass('net.me.event.events.tick.StartClientTickEvent');
+const KEY_V = 86; // GLFW Key code for 'V'
 
 class FlyBoost {
     // Load settings from config, with default values
@@ -113,23 +111,19 @@ class FlyBoost {
 
     onTick = (event) => {
         const player = event.getClient().player;
-        if (this.isBoostEnabled && player && player.getAbilities().flying) {
-            const velocity = player.getVelocity();
+        if (this.isBoostEnabled && player && player.getAbilities().flying && event.getClient().options.sprintKey.isPressed()) {
             const lookVec = player.getRotationVector();
-
-            if (event.getClient().options.sprintKey.isPressed()) {
-                player.setVelocity(
-                    lookVec.x * this.boostMultiplier,
-                    lookVec.y * this.boostMultiplier,
-                    lookVec.z * this.boostMultiplier
-                );
-            }
+            player.setVelocity(
+                lookVec.x * this.boostMultiplier,
+                lookVec.y * this.boostMultiplier,
+                lookVec.z * this.boostMultiplier
+            );
         }
     };
 
     onEnable() {
         KeybindManager.register('Toggle Fly Boost', KEY_V, this.onToggle);
-        EventManager.register(StartClientTickEvent, this.onTick);
+        EventManager.register(EventManager.Events.StartClientTickEvent, this.onTick);
     }
 
     onDisable() {
@@ -139,7 +133,6 @@ class FlyBoost {
 }
 
 exportModule(FlyBoost);
-
 ```
 
 ### 4. Advanced Hooking: Armor Durability Warning
@@ -155,28 +148,22 @@ const ItemStack = net.minecraft.item.ItemStack;
 
 class ArmorWarning {
     damageHook = (method, args, chain) => {
-        // We need to wrap 'this' to access its methods with Yarn names
+        // We must wrap 'this' to get a proxy that understands Yarn mappings.
+        // In a hook, 'this' refers to the instance of the hooked class (ItemStack).
         const itemStack = wrap(this);
 
-        // Don't do anything if the item isn't damageable
         if (!itemStack.isDamageable()) {
-            return chain(...args); // MUST call chain to continue
+            return chain(...args);
         }
 
-        const currentDamage = itemStack.getDamage();
-        const maxDamage = itemStack.getMaxDamage();
-        const durabilityLeft = maxDamage - currentDamage;
-
-        // The damage amount is the first argument to the 'damage' method
+        const durabilityLeft = itemStack.getMaxDamage() - itemStack.getDamage();
         const damageToApply = args[0];
 
-        // Check if the item will be below 10% durability *after* this hit
-        if (durabilityLeft - damageToApply < maxDamage * 0.1) {
+        if (durabilityLeft - damageToApply < itemStack.getMaxDamage() * 0.1) {
             const itemName = itemStack.getName().getString();
             MQSUtils.Chat.addWarnChatMessage(`${itemName} is about to break!`);
         }
 
-        // Always call chain unless you want to cancel the damage
         return chain(...args);
     };
 
@@ -190,6 +177,56 @@ class ArmorWarning {
 }
 
 exportModule(ArmorWarning);
+```
+
+### 5. Advanced Interop: Creating a Custom GUI Screen
+
+**Goal:** Use `extendMapped` to create a new, custom GUI screen class that extends Minecraft's `Screen` and opens when the script is enabled.
+
+**APIs Used:** `extendMapped`, `importClass`
+
+```javascript
+// @module(main=TestExtends, name=Test Extends Module, version=0.0.1)
+
+const MinecraftClient = net.minecraft.client.MinecraftClient;
+const Text = net.minecraft.text.Text;
+const Screen = net.minecraft.client.gui.screen.Screen;
+
+// A factory function to create our custom screen
+function createCustomScreen(name) {
+    const CustomScreen = extendMapped({
+        extends: Screen
+    }, {
+        init: function () {
+            this._super.init(); // Call parent method
+            println("Custom screen initialized: " + name);
+        },
+        open: function () {
+            const mc = MinecraftClient.getInstance();
+            mc.send(() => mc.setScreen(this._self)); // Use _self to pass raw instance
+        }
+    });
+    // Instantiate with parent constructor args (Screen takes a Text title)
+    return new CustomScreen(Text.literal(name));
+}
+
+class TestExtends {
+    onEnable() {
+        const mc = MinecraftClient.getInstance();
+        if (mc.player == null) {
+            println("Player is null, cannot open screen.");
+            return;
+        }
+        const customScreen = createCustomScreen("My Custom Screen");
+        customScreen.open();
+    }
+
+    onDisable() {
+        // No cleanup needed, screen will be closed by the game.
+    }
+}
+
+exportModule(TestExtends);
 ```
 
 This concludes the MQS Wiki documentation! These examples should provide a solid starting point for developers to build their own amazing scripts.

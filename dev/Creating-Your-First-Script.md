@@ -4,7 +4,7 @@ Welcome to the MQS Scripting Guide! This page will walk you through the process 
 
 Before you start, make sure you have:
 1.  A good text editor. [Visual Studio Code](https://code.visualstudio.com/) is highly recommended as it has excellent JavaScript support.
-2.  Completed the [[Installation Guide|Installation]] and know where your `scripts` folder is.
+2.  Completed the [[Installation Guide|../user/Installation]] and know where your `scripts` folder is.
 
 ---
 
@@ -38,7 +38,7 @@ This class will contain special lifecycle methods that MQS calls automatically:
 
 ### Your First Script: Hello, World!
 
-Let's create a script that prints "Hello, World!" to the chat when it's enabled and "Goodbye!" when it's disabled.
+Let's create a script that prints "Hello, Scripting World!" to the chat when it's enabled.
 
 #### Step 1: Create the File
 
@@ -52,27 +52,43 @@ Open `hello-world.js` in your text editor and paste the following code:
 ```javascript
 // @module(main='HelloWorld', name='Hello World Script', version='1.0.0')
 
+// We can directly access many of Minecraft's classes.
+const MinecraftClient = net.minecraft.client.MinecraftClient;
+const Text = net.minecraft.text.Text;
+
 class HelloWorld {
     /**
      * This method is called when the script is enabled in the MQS menu.
      */
     onEnable() {
-        // MQSUtils is a built-in utility library.
-        // We use its Chat module to send a message.
-        MQSUtils.Chat.addInfoChatMessage("Hello, World!");
+        // Get the current Minecraft client instance
+        const mc = MinecraftClient.getInstance();
+
+        // Send a message directly to the player's chat
+        mc.player.sendMessage(Text.literal("Hello, Scripting World!"), false);
+
+        // Also print a message to the game's log/console for debugging
+        println("Hello World script enabled.");
     }
 
     /**
      * This method is called when the script is disabled.
      */
     onDisable() {
-        MQSUtils.Chat.addInfoChatMessage("Goodbye!");
+        println("Hello World script disabled.");
     }
 }
 
 // This line makes the HelloWorld class available for MQS to load.
 exportModule(HelloWorld);
 ```
+
+#### Code Breakdown:
+*   `@module(...)`: This annotation tells MQS that this file contains a script named "Hello World Script" whose main class is `HelloWorld`.
+*   `const MinecraftClient = ...`: We are getting a direct reference to Minecraft's core classes. `net.minecraft...` is globally available.
+*   `onEnable()`: When the script is turned on, this code runs. It gets the game instance (`mc`) and uses it to send a `Text` object to the player's chat.
+*   `onDisable()`: When the script is turned off, this code simply prints a message to the game's log.
+*   `exportModule(HelloWorld)`: This makes our `HelloWorld` class discoverable by MQS.
 
 #### Step 3: See It in Action
 
@@ -81,27 +97,9 @@ exportModule(HelloWorld);
 3.  Open the `/mqs` GUI. You should now see "Hello World Script" in the list.
 4.  Enable the script by clicking its toggle.
 
-You should immediately see `[MQS] Hello, World!` appear in your chat. If you disable it, you'll see `[MQS] Goodbye!`.
+You should immediately see `Hello, Scripting World!` appear in your chat.
 
 Congratulations, you've created and run your first MQS script!
-
----
-
-### A Note on Java Interoperability
-
-MQS gives you direct access to many of Minecraft's and Fabric's classes. You don't always need `importClass()`. For standard game classes, you can often use their full "Yarn" mapped name directly.
-
-For example, to get the `MinecraftClient` instance, you can do this:
-
-```javascript
-const mc = net.minecraft.client.MinecraftClient.getInstance();
-
-if (mc && mc.player) {
-    MQSUtils.Chat.addSuccessChatMessage("We have a player!");
-}
-```
-
-We will cover this topic in much more detail in the [[Java Interoperability|Java-Interoperability]] section.
 
 ---
 

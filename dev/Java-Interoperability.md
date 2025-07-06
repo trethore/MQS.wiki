@@ -3,7 +3,7 @@ One of the most powerful features of MQS is its deep integration with Java. This
 ### Understanding the Environment
 
 *   **Yarn Mappings:** Minecraft's code is obfuscated. The developer community maintains **Yarn mappings** to give classes, methods, and fields meaningful names (e.g., `net.minecraft.client.MinecraftClient`). MQS is built on these mappings. **You should always use Yarn names** when interacting with Java classes, and MQS will handle the conversion to the actual runtime names for you.
-*   **Global Packages:** As mentioned in [[The Scripting Environment]], top-level packages like `net.minecraft` are globally available. This means you can often access classes directly without `importClass`.
+*   **Global Packages:** As mentioned in [[The Scripting Environment|The-Scripting-Environment]], top-level packages like `net.minecraft` are globally available. This means you can often access classes directly without `importClass`.
 
 ---
 
@@ -61,99 +61,100 @@ println(`Item: ${itemName}, Count: ${count}`);
 
 ---
 
-### `extendMapped({...})`
+### `extendMapped(config, implementation)`
 
-This is the most advanced interoperability tool. It allows you to create a new JavaScript class that **extends a Java class**, letting you override its methods with your own JavaScript logic.
+This is the most advanced interoperability tool. It allows you to create a new JavaScript class that **extends a Java class** and/or **implements Java interfaces**, letting you override their methods with your own JavaScript logic.
 
-#### Configuration Object
+#### Arguments
 
-The `extendMapped` function takes a single configuration object with the following properties:
-
-*   **`extends`**: The Java class you want to extend. This must be a reference obtained from `importClass` or a global package.
-*   **`implements`**: (Optional) An array of Java interfaces your new class should implement.
-*   **`overrides`**: An object containing the methods you want to override. The keys are the Yarn method names (as strings), and the values are your JavaScript functions.
-*   **`addons`**: (Optional) An object for adding new, JavaScript-only properties and methods to your class instances.
+*   **`config`** (object): A configuration object specifying what to extend and implement.
+    *   `extends`: The Java class you want to extend. This must be a reference obtained from `importClass` or a global package.
+    *   `implements`: (Optional) An array of Java interfaces your new class should implement.
+*   **`implementation`** (object): An object containing your JavaScript methods and properties. Methods whose names match methods in the parent class or interfaces will become **overrides**. All other members become **addons**.
 
 #### Special Keywords in an Instance
 
 When you are inside an overridden method, you have access to special keywords via `this`:
 
 *   **`this._super`**: An object that allows you to call the original, non-overridden Java methods of the parent class.
-*   **`this.instance`**: A *wrapped* proxy of the underlying Java instance. Use this to call other methods on the object using Yarn names.
-*   **`this._self`**: The *raw*, unwrapped Java instance.
+*   **`this._self`**: The **raw**, unwrapped Java instance. You'll need this when passing the instance back to a vanilla Minecraft function (e.g., `mc.setScreen(this._self)`).
 
-#### Example: Creating a Custom `Item`
+#### Example: Creating a Custom Screen
 
-This example creates a brand-new item that, when used, prints a message to chat.
+This example creates a new class that extends Minecraft's `Screen` class and implements Java's `Runnable` interface.
 
 ```javascript
-// @module(main='CustomItemScript', name='Custom Item', version='1.0.0')
+// @module(main=TestExtends, name=Test Extends Module, version=0.0.1)
 
-// 1. Get references to the Java classes we will extend and use.
-const Item = net.minecraft.item.Item;
-const ItemGroup = net.minecraft.item.ItemGroup;
-const World = net.minecraft.world.World;
-const PlayerEntity = net.minecraft.entity.player.PlayerEntity;
-const Hand = net.minecraft.util.Hand;
-const TypedActionResult = net.minecraft.util.TypedActionResult;
+const MinecraftClient = net.minecraft.client.MinecraftClient;
+const Text = net.minecraft.text.Text;
+const Screen = net.minecraft.client.gui.screen.Screen;
+const Runnable = importClass("java.lang.Runnable");
 
-// 2. Define our new class using extendMapped
-const MyCustomItem = extendMapped({
-    // We are extending the base Item class
-    extends: Item,
+// A factory function to create our custom screen
+function createCustomScreen(name) {
+    // Step 1: Define the new class using extendMapped
+    const CustomScreen = extendMapped({
+        // Configuration: extend Screen and implement Runnable
+        extends: Screen,
+        implements: [Runnable]
+    }, {
+        // Implementation: methods and properties
 
-    // Define the methods we want to override
-    overrides: {
-        // We override the 'use' method.
-        // Its signature in Java is: use(World, PlayerEntity, Hand)
-        'use': function(world, player, hand) {
-            if (!world.isClient()) {
-                // On the logical server, do nothing.
-                return TypedActionResult.pass(player.getStackInHand(hand));
-            }
-
-            // On the client, print a message!
-            MQSUtils.Chat.addSuccessChatMessage("You used the custom item!");
-
+        // This overrides the init() method from the Screen class
+        init: function () {
             // Call the original Java method using this._super
-            // This ensures default behavior still runs if needed.
-            return this._super.use(world, player, hand);
+            this._super.init();
+            println("Custom screen initialized: " + name);
+        },
+
+        // This implements the run() method from the Runnable interface
+        run: function () {
+            println("Custom screen running: " + name);
+        },
+
+        // This is a new, JavaScript-only addon method
+        open: function () {
+            const mc = MinecraftClient.getInstance();
+            // _self is the raw Java object instance, required by setScreen
+            mc.send(() => mc.setScreen(this._self));
+            println("Person: " + this.data.name);
+            this.run();
+        },
+
+        // Another addon method
+        test: function() {
+            println("Custom screen test: " + name);
+        },
+
+        // An addon property
+        data: {
+            name: "Joe",
+            age: "3"
         }
-    },
+    });
 
-    // Add a new JS-only method
-    addons: {
-        'myJsMethod': function() {
-            println("This is a method that only exists in JavaScript!");
-        }
-    }
-});
+    // Step 2: Instantiate the class, passing constructor arguments
+    // for the parent Java class (Screen's constructor takes a Text object).
+    const customScreen = new CustomScreen(Text.literal(name));
 
+    return customScreen;
+}
 
-class CustomItemScript {
+class TestExtends {
     onEnable() {
-        // 3. Create an instance of our new item class.
-        // We pass constructor arguments just like any other class.
-        // The Item constructor takes Item.Settings.
-        const itemSettings = new Item.Settings().group(ItemGroup.MISC);
-        const myItemInstance = new MyCustomItem(itemSettings);
-
-        // You would typically register this item with the game here.
-        // (Item registration is a complex topic beyond this example).
-
-        // You can call your addon method
-        myItemInstance.myJsMethod();
+        println("Hello from Test Extends Module!");
+        const customScreen = createCustomScreen("My Custom Screen");
+        customScreen.open(); // Call our addon method
     }
 
     onDisable() {
-        // Cleanup logic here
+        println("Goodbye from Test Extends Module!");
     }
 }
 
-exportModule(CustomItemScript);
+exportModule(TestExtends);
 ```
-
-This powerful feature allows for deep customization of game mechanics directly from your scripts.
 
 ---
 

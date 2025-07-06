@@ -4,7 +4,7 @@ The `HookManager` is the most advanced and powerful API in MQS. It allows you to
 > The `HookManager` is a low-level tool. Misusing it can **easily crash your game** or cause unexpected behavior.
 > *   You are directly modifying the game's code at runtime.
 > *   Always unhook everything you hook in your `onDisable()` method.
-> *   Test your hooks thoroughly in a test world.
+> *   Hooks persist until unhooked. If your script crashes before `onDisable`, the hook may remain, causing issues until you restart the game.
 > *   This API is for advanced users who understand the risks.
 
 ### The Concept: Method Hooking
@@ -15,14 +15,15 @@ Hooking lets you insert your own JavaScript function into the call stack of a Ja
 
 The API is simple, but its usage is complex.
 
-*   **`HookManager.hook(TargetClass, 'methodName', callback)`**: Injects your function into a Java method.
+*   **`HookManager.hook(TargetClass, 'methodName', [argCount], callback)`**: Injects your function into a Java method.
 *   **`HookManager.unhook(TargetClass, 'methodName')`**: Removes your hook from a Java method.
 
-#### `HookManager.hook(TargetClass, 'methodName', callback)`
+#### `HookManager.hook(...)`
 
-*   **`TargetClass`**: The Java class containing the method you want to hook. You must get this via `importClass()` or a global package reference (e.g., `net.minecraft.client.network.ClientPlayerEntity`).
-*   **`'methodName'`** (string): The **Yarn-mapped** name of the method to hook (e.g., `'sendChatMessage'`). MQS handles the remapping to intermediary names automatically.
-*   **`callback`** (function): The JavaScript function that will be executed when the method is called. This function has a specific signature, which is explained in detail below.
+*   **`TargetClass`**: The Java class containing the method you want to hook (e.g., `net.minecraft.client.MinecraftClient`).
+*   **`'methodName'`** (string): The **Yarn-mapped** name of the method to hook (e.g., `'setScreen'`). MQS handles remapping automatically.
+*   **`argCount`** (integer, optional): The number of arguments for a specific method overload. Use this to target a specific version of a method if multiple exist with the same name.
+*   **`callback`** (function): The JavaScript function that will be executed when the method is called.
 
 #### The Hook Callback: `(method, args, chain)`
 
@@ -36,53 +37,33 @@ function myHookCallback(method, args, chain) {
 
 *   **`method`**: A Java `Method` object representing the original method being hooked. You will rarely need to interact with this directly.
 *   **`args`**: A JavaScript `Array` containing the arguments that were passed to the Java method.
-*   **`chain`**: A special function that you call to proceed to the next hook or, if you are the last hook, the original Java method.
+*   **`chain`**: A special function that you **must call** to proceed to the next hook or the original Java method.
 
 #### Controlling the Execution Flow
 
 What you do inside your callback determines the outcome of the method call.
 
-1.  **Observing and Continuing (No Changes):**
-    To simply observe a method call without changing anything, inspect the `args` and then call `chain` with the original arguments.
-
+1.  **Observing and Continuing:** To simply observe a method call without changing anything, inspect the `args` and then call `chain` with the original arguments.
     ```javascript
-    function(method, args, chain) {
-        println(`Method ${method.getName()} was called with args: ${args}`);
-        return chain(...args); // The '...' is important!
-    }
+    return chain(...args); // The '...' spread operator is important!
     ```
 
-2.  **Modifying Arguments:**
-    To change the arguments before the original method runs, modify the `args` array and then pass the modified array to `chain`.
-
+2.  **Modifying Arguments:** To change the arguments before the original method runs, modify the `args` array and then pass the modified array to `chain`.
     ```javascript
-
-    function(method, args, chain) {
-        // Let's change the first argument to 'modified!'
-        args[0] = 'modified!';
-        return chain(...args);
-    }
+    args[0] = 'a-new-value';
+    return chain(...args);
     ```
 
-3.  **Canceling the Original Method:**
-    To completely prevent the original Java method from being called, **do not call `chain`**. You can simply `return` from your function.
-
+3.  **Canceling the Original Method:** To completely prevent the original Java method from being called, **do not call `chain`**. You can simply `return` from your function.
     ```javascript
-    function(method, args, chain) {
-        println("The original method was cancelled!");
-        return; // We don't call chain, so the original method never runs.
-    }
+    return; // We don't call chain, so the original method never runs.
     ```
 
-4.  **Overriding the Return Value:**
-    If you cancel the original method, you can also provide a new return value. Whatever your hook function returns will become the return value of the original call.
-
+4.  **Overriding the Return Value:** If you cancel the original method, you can also provide a new return value. Whatever your hook function returns will become the return value of the original call.
     ```javascript
-    // Assume we're hooking a method that returns a boolean
-    function(method, args, chain) {
-        // Cancel the original call and force it to return 'true'
-        return true;
-    }
+    // Assume we're hooking a method that returns a boolean.
+    // Cancel the original call and force it to return 'true'.
+    return true;
     ```
 
 ### Unhooking
@@ -90,57 +71,52 @@ What you do inside your callback determines the outcome of the method call.
 It is **absolutely critical** to unhook your methods in `onDisable()` to clean up properly.
 
 *   `HookManager.unhook(TargetClass, 'methodName')`: Removes your script's hook from the specified method.
-*   `HookManager.unhookAll()`: A convenient function that removes all hooks owned by the current script. This is the recommended cleanup method.
+*   `HookManager.unhookAll()`: A convenient function that removes all hooks owned by the current script. **This is the recommended cleanup method.**
 
-### Full Example: Chat Message Filter
+---
 
-This script hooks the `sendChatMessage` method to prevent the user from sending messages containing the word "badword".
+### Full Example: Screen Change Notifier
+
+This script hooks the `setScreen` method on `MinecraftClient` to print a message to the console every time a new screen is opened or closed.
 
 ```javascript
-// @module(main='ChatFilter', name='Chat Filter Hook', version='1.0.0')
+// @module(main=TestHookModule, name=Test Hook Module, version=0.0.1)
 
-// Get a reference to the class we want to hook
-const ClientPlayerEntity = net.minecraft.client.network.ClientPlayerEntity;
+const MinecraftClient = net.minecraft.client.MinecraftClient;
 
-class ChatFilter {
-    chatMessageHook = (method, args, chain) => {
-        // The first argument to sendChatMessage is the message content.
-        let message = args[0];
-
-        if (message.toLowerCase().includes('badword')) {
-            MQSUtils.Chat.addErrorChatMessage("You can't say that!");
-            // Cancel the original method call by not calling chain()
-            return;
-        }
-
-        if (message.startsWith('!')) {
-            MQSUtils.Chat.addSuccessChatMessage("You sent a special message!");
-            message = "✨ " + message.substring(1) + " ✨";
-            // Modify the argument before continuing
-            args[0] = message;
-        }
-
-        // Continue to the original method with potentially modified arguments
-        return chain(...args);
-    };
-
+class TestHookModule {
     onEnable() {
-        MQSUtils.Chat.addInfoChatMessage("Chat filter enabled!");
-        HookManager.hook(
-            ClientPlayerEntity,
-            'sendChatMessage', // Yarn name of the method
-            this.chatMessageHook
-        );
+        println("Hello from Test Hook Module!");
+
+        // Hook the 'setScreen' method on the MinecraftClient class.
+        HookManager.hook(MinecraftClient, "setScreen", this.myHookCallback);
     }
 
     onDisable() {
-        MQSUtils.Chat.addInfoChatMessage("Chat filter disabled!");
-        // Use unhookAll() for easy and safe cleanup.
+        println("Goodbye from Test Hook Module!");
+        // Always clean up your hooks!
         HookManager.unhookAll();
+    }
+
+    myHookCallback(method, args, chain) {
+        // The first argument to setScreen is the screen object, or null if closing.
+        const screen = args[0];
+
+        if (!screen) {
+            println("Screen closed (setScreen was called with null).");
+        } else {
+            // We can even call methods on the screen object.
+            println("Screen opened: " + screen.getTitle().getString());
+        }
+
+        // IMPORTANT: We must call chain() to allow the original
+        // setScreen method to run. If we don't, no screens will ever open!
+        return chain(...args);
     }
 }
 
-exportModule(ChatFilter);
+exportModule(TestHookModule);
+
 ```
 
 ---
