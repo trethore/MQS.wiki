@@ -42,4 +42,4 @@ Follow these guides in order to get a complete understanding of how MQS works fr
 
 Ready to start making your own scripts? Head over to the developer documentation!
 
-**➡️ [[Developer API Reference|../dev/API-Reference]]**
+**➡️ [[Developer API Reference|API-Reference]]**
