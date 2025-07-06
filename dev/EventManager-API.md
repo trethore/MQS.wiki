@@ -1,24 +1,25 @@
 The `EventManager` is your gateway to interacting with the game's flow. It allows you to "listen" for specific events—such as a game tick, a player action, or a rendering pass—and execute your own code when they happen.
 
-MQS provides a unified `EventManager` that can handle both its own custom events and a wide range of built-in **Fabric API events**.
+MQS provides a unified `EventManager` that can handle its own custom events, a wide range of built-in **Fabric API events**, and a convenient `EventManager.Events` enum.
 
 ### Core Methods
 
 The `EventManager` API is simple and consists of two main functions:
 
 *   **`EventManager.register(EventType, callback)`**: Subscribes to an event.
-*   **`EventManager.unregister(EventType, callback)`**: Unsubscribes from an event.
+*   **`EventManager.unregister(...)`**: Unsubscribes from an event.
 
 #### `EventManager.register(EventType, callback)`
 
 This function registers a listener for a specific event.
 
-*   **`EventType`**: The event you want to listen to. This can be one of two things:
-    1.  A **MQS Event Class**: A class imported via `importClass()` that extends `net.me.event.Event`.
+*   **`EventType`**: The event you want to listen to. This can be one of three things:
+    1.  A member of the **`EventManager.Events` enum** (e.g., `EventManager.Events.EndClientTickEvent`). This is the easiest way to listen for MQS events.
     2.  A **Fabric Event Object**: A direct reference to a Fabric event, like `net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK`.
-*   **`callback(event)`**: A JavaScript function that will be executed when the event occurs. It receives the event object as its first argument.
+    3.  An **MQS Event Class**: A class imported via `importClass()` that extends `net.me.event.Event` (less common now that `EventManager.Events` exists).
+*   **`callback(...)`**: A JavaScript function that will be executed when the event occurs. The arguments it receives depend on the type of event (see examples below).
 
-#### `EventManager.unregister(event, callback)`
+#### `EventManager.unregister(...)`
 
 This function removes a listener that you previously registered. It's **crucial** to call this in your script's `onDisable()` method for every event you registered in `onEnable()` to prevent memory leaks and errors.
 
@@ -30,81 +31,99 @@ The `unregister` function has three variations:
 
 ---
 
-### Example 1: Using a Custom MQS Event
+### Example 1: Using an MQS Event (`EventManager.Events`)
 
-This example uses the built-in `StartClientTickEvent` to print a message to the console at the beginning of every client tick.
+This example uses the convenient `EventManager.Events` object to listen for the end of a client tick and send a message. This is the recommended way to listen for MQS-specific events.
 
 ```javascript
-// @module(main='TickListener', name='Tick Listener Script', version='1.0.0')
+// @module(main=TestEvent, name=Test MQS Event, version=0.0.1)
 
-// Import the specific event class we want to use.
-const StartClientTickEvent = importClass('net.me.event.events.tick.StartClientTickEvent');
+const MinecraftClient = net.minecraft.client.MinecraftClient;
+const Text = net.minecraft.text.Text;
 
-class TickListener {
-    // We store the callback in a property so we can unregister the exact same function instance.
-    onTickCallback = (event) => {
-        // The 'event' object contains data related to the event.
-        // For tick events, we can get the MinecraftClient instance.
-        const client = event.getClient();
-        if (client.player) {
-            println("Client tick started!");
-        }
-    };
+class TestEvent {
+    mc;
 
     onEnable() {
-        println("Registering tick listener...");
-        EventManager.register(StartClientTickEvent, this.onTickCallback);
+        println("Hello from Test Event!");
+        this.mc = MinecraftClient.getInstance();
+        this.mc.player.sendMessage(Text.literal("Hello from Test Module!"), false);
+
+        // Register using the Events enum and bind the 'this' context.
+        EventManager.register(EventManager.Events.EndClientTickEvent, this.onTick.bind(this));
     }
 
     onDisable() {
-        println("Unregistering tick listener...");
-        // It's very important to unregister your listeners!
-        EventManager.unregister(StartClientTickEvent, this.onTickCallback);
+        println("Goodbye from Test Event!");
+        // Unregistering is crucial for cleanup.
+        EventManager.unregister(EventManager.Events.EndClientTickEvent, this.onTick.bind(this));
+    }
+
+    // MQS events pass a single event object to the callback.
+    onTick(event) {
+        // We can get the client from the event object.
+        const client = event.getClient();
+        client.player.sendMessage(Text.literal("MQS Tick Event!"), false);
     }
 }
 
-exportModule(TickListener);
+exportModule(TestEvent);
 ```
+> **Note on `.bind(this)`:** When passing a class method like `this.onTick` as a callback, its `this` context is lost. Using `.bind(this)` ensures that when `onTick` is called by the EventManager, `this` inside `onTick` correctly refers to your class instance (e.g., so `this.mc` works).
+
+---
 
 ### Example 2: Using a Fabric API Event
 
-This example uses a Fabric event directly to listen for when the client joins a world. This demonstrates how to work with events that have multi-argument callbacks.
+This example uses a Fabric event directly to also listen for the end of a client tick. This approach is necessary for any event not provided by MQS.
 
 ```javascript
-// @module(main='JoinListener', name='Join Listener Script', version='1.0.0')
+// @module(main=TestEvent, name=Test Fabric Event, version=0.0.1)
 
-// We don't need to import a class, we access the event object directly.
-const ClientPlayConnectionEvents = net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientPlayConnectionEvents;
+const MinecraftClient = net.minecraft.client.MinecraftClient;
+const Text = net.minecraft.text.Text;
+// We get a reference to the Fabric event class.
+const ClientTickEvents = net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 
-class JoinListener {
-    // Fabric event callbacks often have multiple arguments.
-    // MQS will pass them to your JS function in the correct order.
-    onJoinCallback = (handler, sender, client) => {
-        MQSUtils.Chat.addSuccessChatMessage("Successfully joined a world!");
-    };
-
+class TestEvent {
+    mc;
     onEnable() {
-        // The first argument is the event object itself, not a class.
-        EventManager.register(ClientPlayConnectionEvents.JOIN, this.onJoinCallback);
+        println("Hello from Test Event!");
+        this.mc = MinecraftClient.getInstance();
+        this.mc.player.sendMessage(Text.literal("Hello from Test Module!"), false);
+
+        // Register the listener on the specific event field (e.g., END_CLIENT_TICK).
+        EventManager.register(ClientTickEvents.END_CLIENT_TICK, this.onTick.bind(this));
     }
 
     onDisable() {
-        EventManager.unregister(ClientPlayConnectionEvents.JOIN, this.onJoinCallback);
+        println("Goodbye from Test Event!");
+        EventManager.unregister(ClientTickEvents.END_CLIENT_TICK, this.onTick.bind(this));
+    }
+
+    // Fabric events pass their arguments directly to the callback.
+    // In this case, END_CLIENT_TICK provides the MinecraftClient instance.
+    onTick(client) {
+        client.player.sendMessage(Text.literal("Fabric Tick Event!"), false);
     }
 }
 
-exportModule(JoinListener);
+exportModule(TestEvent);
 ```
 
-### Available MQS Events
+### Available MQS Events (`EventManager.Events`)
 
-MQS provides a few of its own simple events for common scenarios:
+MQS provides a set of its own simple events, accessible through the `EventManager.Events` object.
 
-*   `net.me.event.events.tick.StartClientTickEvent`: Fired at the beginning of a client tick.
-    *   `event.getClient()`: Returns the `MinecraftClient` instance.
-*   `net.me.event.events.tick.EndClientTickEvent`: Fired at the end of a client tick.
-    *   `event.getClient()`: Returns the `MinecraftClient` instance.
-*   `net.me.event.events.MinecraftClientStopEvent`: Fired just before the game shuts down. Useful for final cleanup.
+| Event Name | Description | Callback Properties |
+|---|---|---|
+| `StartClientTickEvent` | Fired at the beginning of a client tick. | `event.getClient()` |
+| `EndClientTickEvent` | Fired at the end of a client tick. | `event.getClient()` |
+| `MinecraftClientStopEvent`| Fired just before the game shuts down. | *(No properties)* |
+| `ClientPacketInputEvent` | Fired when the client receives a packet from the server. | `event.getPacket()` |
+| `ClientPacketOutputEvent`| Fired when the client sends a packet to the server. | `event.getPacket()` |
+| `TitleEvent` | Fired when the client receives a main title packet. | *(No properties)* |
+| `SubtitleEvent` | Fired when the client receives a subtitle packet. | *(No properties)* |
 
 For most other scenarios, you should use the events provided by the **[Fabric API](https://fabricmc.net/wiki/tutorial:events)**.
 

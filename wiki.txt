@@ -1,0 +1,1873 @@
+./
+	dev/
+		API-Reference.md:
+			# MQS API Reference
+			
+			This section serves as a central hub for the My QOL Scripts API documentation. Each page details a specific manager or utility library, explaining its purpose, methods, and providing practical examples.
+			
+			Whether you're looking to create a simple command or a complex game modification, this is your guide to the tools available.
+			
+			---
+			
+			### Core APIs
+			
+			*   **[[The Scripting Environment|The-Scripting-Environment]]**
+			    *   An overview of the global objects, functions, and context in which your scripts run. Start here to understand the landscape.
+			
+			*   **[[EventManager API|EventManager-API]]**
+			    *   Learn how to listen and react to in-game events, from player actions to rendering ticks.
+			
+			*   **[[KeybindManager API|KeybindManager-API]]**
+			    *   Create custom keybinds to trigger actions in your scripts.
+			
+			*   **[[CommandManager API|CommandManager-API]]**
+			    *   Build powerful, client-side chat commands with arguments and tab-completion.
+			
+			*   **[[ConfigManager API|ConfigManager-API]]**
+			    *   Save and load persistent data for your scripts, such as user settings or saved locations.
+			
+			*   **[[HookManager API|HookManager-API]]** `(Advanced)`
+			    *   Dive deep into the game's code by intercepting and modifying Java method calls directly. Use with caution!
+			
+			### Utility & Interoperability
+			
+			*   **[[Java Interoperability|Java-Interoperability]]**
+			    *   Understand how to use `importClass`, `extendMapped`, and `wrap` to work seamlessly with Minecraft's Java classes.
+			
+			*   **[[MQSUtils API|MQSUtils-API]]**
+			    *   Explore the collection of helper libraries for common tasks like 2D/3D rendering, chat messages, and color manipulation.
+			
+			---
+			
+			### Putting It All Together
+			
+			*   **[[Creating Your First Script|Creating-Your-First-Script]]**
+			    *   A step-by-step tutorial for building a basic MQS script from scratch.
+			
+			*   **[[Examples & Recipes|Examples-and-Recipes]]**
+			    *   A collection of complete, working scripts that demonstrate how to combine different APIs to achieve practical goals.
+		CommandManager-API.md:
+			The `CommandManager` allows you to create your own client-side chat commands. These commands can have sub-commands, arguments, and custom tab-completion suggestions, making them feel just like native Minecraft commands.
+			
+			All commands created with this API are **client-side only**. They are never sent to the server and cannot be seen by other players.
+			
+			### The Builder Pattern
+			
+			Creating a command in MQS uses a "builder" pattern. You start by creating a root builder and then chain methods together to define its structure and behavior.
+			
+			The main functions you'll use are:
+			*   **`CommandManager.builder('name')`**: Creates the root builder for your command.
+			*   **`.then(subBuilder)`**: Attaches a sub-command or argument.
+			*   **`.executes(callback)`**: Defines the action to run when the command is executed.
+			*   **`.suggests(callback)`**: (For arguments only) Provides tab-completion suggestions.
+			*   **`CommandManager.register(builder)`**: Registers the final, constructed command.
+			
+			### Command Structure Methods
+			
+			#### `CommandManager.builder('commandName')`
+			This is the starting point for any new command.
+			*   **`commandName`**: A string for the root name of your command (e.g., 'mycommand').
+			*   **Returns:** A `CommandBuilder` instance.
+			
+			#### `.then(otherBuilder)`
+			This method nests another command builder within the current one, creating a subcommand structure.
+			*   **`otherBuilder`**: Another `CommandBuilder` instance, typically created with `CommandManager.literal(...)` or `CommandManager.argument(...)`.
+			*   **Returns:** The original `CommandBuilder`, so you can continue chaining methods.
+			
+			#### `.executes(callback(context))`
+			This defines what happens when a user presses Enter on the command.
+			*   **`callback`**: A function that receives a `context` object as its argument.
+			*   **`context`**: The `JSCommandContext` object, which gives you access to the command source and any arguments.
+			
+			### Arguments
+			
+			To accept arguments, you use `CommandManager.argument()` and chain it with `.then()`.
+			
+			#### `CommandManager.argument(name, type)`
+			Creates an argument node.
+			*   **`name`**: A string for the name of the argument (e.g., 'player'). This is used to retrieve its value from the context.
+			*   **`type`**: The type of argument. This is specified using the `CommandManager.ArgType` object.
+			
+			#### `CommandManager.ArgType`
+			This is a built-in object that holds all valid argument types.
+			
+			| Type | Description |
+			|---|---|
+			| `WORD` | A single word without spaces. |
+			| `STRING` | A single word, or a quoted string. |
+			| `GREEDY_STRING` | Consumes the rest of the command input as a single string. |
+			| `INTEGER` | A 32-bit integer. |
+			| `LONG` | A 64-bit integer. |
+			| `FLOAT` | A single-precision floating-point number. |
+			| `DOUBLE` | A double-precision floating-point number. |
+			| `BOOLEAN` | `true` or `false`. |
+			
+			#### The `JSCommandContext` Object
+			The `context` object passed to your `executes` and `suggests` callbacks is your tool for interacting with the command's state.
+			
+			*   `context.getSource()`: Returns the `FabricClientCommandSource`, which contains references to the client, player, etc.
+			*   `context.getArgumentAsString('name')`: Gets a string argument by name.
+			*   `context.getArgumentAsInt('name')`: Gets an integer argument.
+			*   (...and so on for `Bool`, `Double`, `Float`, `Long`).
+			
+			---
+			
+			### Full Example
+			
+			Let's create a command `/waypoint` with the following features:
+			*   `/waypoint set <name> [color]` - Sets a waypoint.
+			*   `/waypoint list` - Lists all waypoints.
+			
+			```javascript
+			// @module(main='WaypointCmd', name='Waypoint Command', version='1.0.0')
+			
+			// For tab-completion
+			const COLORS = ['red', 'green', 'blue', 'yellow'];
+			let waypoints = {};
+			
+			class WaypointCmd {
+			    onEnable() {
+			        const rootBuilder = CommandManager.builder('waypoint');
+			
+			        // /waypoint set <name>
+			        const setCommand = CommandManager.literal('set')
+			            .then(
+			                CommandManager.argument('name', CommandManager.ArgType.WORD)
+			                    // The main .executes for `/waypoint set <name>`
+			                    .executes(ctx => {
+			                        const name = ctx.getArgumentAsString('name');
+			                        const pos = ctx.getSource().getPlayer().getBlockPos();
+			                        waypoints[name] = { pos: pos, color: 'white' };
+			                        MQSUtils.Chat.addSuccessChatMessage(`Waypoint '${name}' set at ${pos.getX()}, ${pos.getY()}, ${pos.getZ()}`);
+			                    })
+			                    // Now, add an optional [color] argument
+			                    .then(
+			                        CommandManager.argument('color', CommandManager.ArgType.WORD)
+			                            .suggests(ctx => COLORS) // Provide tab-completion
+			                            .executes(ctx => {
+			                                const name = ctx.getArgumentAsString('name');
+			                                const color = ctx.getArgumentAsString('color');
+			                                const pos = ctx.getSource().getPlayer().getBlockPos();
+			                                waypoints[name] = { pos: pos, color: color };
+			                                MQSUtils.Chat.addSuccessChatMessage(`Waypoint '${name}' set with color '${color}'!`);
+			                            })
+			                    )
+			            );
+			
+			        // /waypoint list
+			        const listCommand = CommandManager.literal('list')
+			            .executes(ctx => {
+			                const names = Object.keys(waypoints);
+			                if (names.length === 0) {
+			                    MQSUtils.Chat.addInfoChatMessage("No waypoints set.");
+			                    return;
+			                }
+			                MQSUtils.Chat.addInfoChatMessage("--- Waypoints ---");
+			                names.forEach(name => {
+			                    const wp = waypoints[name];
+			                    MQSUtils.Chat.addRawMessage(`- ${name} [${wp.color}] at ${wp.pos.getX()}, ${wp.pos.getY()}, ${wp.pos.getZ()}`);
+			                });
+			            });
+			
+			        // Assemble the command
+			        rootBuilder.then(setCommand).then(listCommand);
+			
+			        // Register it!
+			        CommandManager.register(rootBuilder);
+			    }
+			
+			    onDisable() {
+			        // Unregister the command to clean up
+			        CommandManager.unregister('waypoint');
+			        waypoints = {}; // Clear data
+			    }
+			}
+			
+			exportModule(WaypointCmd);
+			```
+			
+			### Unregistering Commands
+			
+			It is crucial to unregister your commands in `onDisable()` to prevent them from persisting after your script is disabled.
+			
+			*   `CommandManager.unregister('commandName')`: Unregisters a root command and all its sub-commands.
+			*   `CommandManager.unregisterAll()`: Unregisters all commands owned by the current script.
+			
+			---
+			
+			Next, let's learn how to create and manage custom keybinds.
+			
+			**➡️ Next Step: [[KeybindManager API|KeybindManager-API]]**
+		ConfigManager-API.md:
+			The `ConfigManager` provides a simple and persistent key-value storage for your script. Any data you save with it will be automatically written to a dedicated JSON file for your script in the `my-qol-scripts/configs/` folder.
+			
+			This is the perfect way to store user settings, positions, lists, or any other data that needs to persist between game sessions.
+			
+			### How It Works
+			
+			*   **JSON-Based:** All data is stored in a standard JSON format. This means you can store numbers, strings, booleans, arrays, and nested objects.
+			*   **Automatic Loading:** Your script's configuration is loaded into memory the first time it is enabled or accessed.
+			*   **Automatic Saving:** The configuration is automatically saved when the game closes. You can also trigger a save manually.
+			
+			### Core Methods
+			
+			The `ConfigManager` provides a familiar interface for a key-value store.
+			
+			*   **`ConfigManager.get(key, [defaultValue])`**: Retrieves a value from the config.
+			*   **`ConfigManager.set(key, value)`**: Sets or updates a value in the config.
+			*   **`ConfigManager.has(key)`**: Checks if a key exists in the config.
+			*   **`ConfigManager.save()`**: Manually saves the config to its file.
+			*   **`ConfigManager.getAll()`**: Returns the entire configuration as a JavaScript object.
+			
+			#### `ConfigManager.get(key, [defaultValue])`
+			Retrieves a value associated with a given key.
+			*   **`key`** (string): The key of the value to retrieve.
+			*   **`defaultValue`** (any, optional): If the key does not exist in the config, this value will be returned instead. If not provided, `null` is returned.
+			*   **Returns**: The stored value, the default value, or `null`.
+			
+			#### `ConfigManager.set(key, value)`
+			Creates a new entry or updates an existing one.
+			*   **`key`** (string): The key for the data you want to save.
+			*   **`value`** (any): The value to store. This can be any JSON-compatible type (string, number, boolean, array, or object).
+			
+			#### `ConfigManager.has(key)`
+			Checks for the existence of a key.
+			*   **`key`** (string): The key to check.
+			*   **Returns**: `true` if the key exists, `false` otherwise.
+			
+			#### `ConfigManager.save()`
+			Forces the current in-memory configuration to be written to its JSON file on the disk. This is useful if you want to ensure data is saved immediately without waiting for the game to close.
+			
+			#### `ConfigManager.getAll()`
+			*   **Returns**: A JavaScript object representing the entire configuration for your script. You can manipulate this object directly, but changes will only be saved when `ConfigManager.save()` is called or the game closes.
+			
+			---
+			
+			### Example: A Home Command
+			
+			This script creates a `/home` command that saves the player's position and a `/sethome` command to update it. This data will persist even after restarting the game.
+			
+			```javascript
+			// @module(main='HomeCommand', name='Home Command Script', version='1.0.0')
+			
+			class HomeCommand {
+			    onEnable() {
+			        // Command: /sethome
+			        const setHomeBuilder = CommandManager.builder('sethome')
+			            .executes(ctx => {
+			                const player = ctx.getSource().getPlayer();
+			                const pos = player.getPos(); // A Vec3d object
+			
+			                // We can't save the Vec3d object directly, so we store its components.
+			                const homePosition = {
+			                    x: pos.getX(),
+			                    y: pos.getY(),
+			                    z: pos.getZ(),
+			                    world: player.getWorld().getRegistryKey().getValue().toString()
+			                };
+			
+			                // Use ConfigManager to save the position object
+			                ConfigManager.set('homePos', homePosition);
+			                MQSUtils.Chat.addSuccessChatMessage("Home position set!");
+			            });
+			
+			        // Command: /home
+			        const homeBuilder = CommandManager.builder('home')
+			            .executes(ctx => {
+			                // Use get() with a default value of null
+			                const savedPos = ConfigManager.get('homePos', null);
+			
+			                if (savedPos === null) {
+			                    MQSUtils.Chat.addErrorChatMessage("Home not set! Use /sethome first.");
+			                    return;
+			                }
+			
+			                // Make sure we're in the right dimension
+			                const player = ctx.getSource().getPlayer();
+			                const currentWorld = player.getWorld().getRegistryKey().getValue().toString();
+			                if (currentWorld !== savedPos.world) {
+			                    MQSUtils.Chat.addErrorChatMessage(`You can only teleport to your home from the ${savedPos.world} dimension.`);
+			                    return;
+			                }
+			
+			                MQSUtils.Chat.addInfoChatMessage(`Teleporting to home...`);
+			                // Use the built-in /tp command to teleport
+			                ctx.getSource().getMinecraftClient().getNetworkHandler().sendChatCommand(`tp @s ${savedPos.x} ${savedPos.y} ${savedPos.z}`);
+			            });
+			
+			        CommandManager.register(setHomeBuilder);
+			        CommandManager.register(homeBuilder);
+			    }
+			
+			    onDisable() {
+			        CommandManager.unregister('sethome');
+			        CommandManager.unregister('home');
+			    }
+			}
+			
+			exportModule(HomeCommand);
+			```
+			
+			---
+			
+			Next, we'll dive into the most advanced and powerful feature of MQS: the `HookManager`.
+			
+			**➡️ Next Step: [[HookManager API|HookManager-API]]**
+		Creating-Your-First-Script.md:
+			Welcome to the MQS Scripting Guide! This page will walk you through the process of creating a simple "Hello, World!" script. By the end, you'll understand the fundamental structure of an MQS script and how to make it interact with the game.
+			
+			### Prerequisites
+			
+			Before you start, make sure you have:
+			1.  A good text editor. [Visual Studio Code](https://code.visualstudio.com/) is highly recommended as it has excellent JavaScript support.
+			2.  Completed the [[Installation Guide|Installation]] and know where your `scripts` folder is.
+			
+			---
+			
+			### The Core Concepts
+			
+			Every MQS script is built on two core concepts: the **`@module` annotation** and the **exported main class**.
+			
+			#### 1. The `@module` Annotation
+			
+			This is a special comment at the top of your script file that tells MQS how to load your script. It's not code, but MQS reads it to get metadata.
+			
+			```javascript
+			// @module(main='MyScript', name='My Awesome Script', version='1.0.0')
+			```
+			
+			*   `main`: The name of the JavaScript class that MQS should use as the entry point for this module. This is **required**.
+			*   `name`: The human-readable name that will be displayed in the MQS GUI. This is **required**.
+			*   `version`: The version of your script. This is optional but highly recommended.
+			
+			A single `.js` file can contain multiple `@module` annotations, each defining a separate, independent script.
+			
+			#### 2. The Exported Main Class
+			
+			The class you specified in the `main` parameter must be defined and then "exported" so MQS can find and instantiate it.
+			
+			This class will contain special lifecycle methods that MQS calls automatically:
+			*   `onEnable()`: This method is called once when the script is enabled. It's the perfect place to set up event listeners, register commands, or run initial setup code.
+			*   `onDisable()`: This method is called once when the script is disabled. You should use this to clean up everything you set up in `onEnable()` to prevent memory leaks and unwanted behavior.
+			
+			---
+			
+			### Your First Script: Hello, World!
+			
+			Let's create a script that prints "Hello, World!" to the chat when it's enabled and "Goodbye!" when it's disabled.
+			
+			#### Step 1: Create the File
+			
+			1.  Navigate to your `my-qol-scripts/scripts/` folder.
+			2.  Create a new file named `hello-world.js`.
+			
+			#### Step 2: Write the Code
+			
+			Open `hello-world.js` in your text editor and paste the following code:
+			
+			```javascript
+			// @module(main='HelloWorld', name='Hello World Script', version='1.0.0')
+			
+			class HelloWorld {
+			    /**
+			     * This method is called when the script is enabled in the MQS menu.
+			     */
+			    onEnable() {
+			        // MQSUtils is a built-in utility library.
+			        // We use its Chat module to send a message.
+			        MQSUtils.Chat.addInfoChatMessage("Hello, World!");
+			    }
+			
+			    /**
+			     * This method is called when the script is disabled.
+			     */
+			    onDisable() {
+			        MQSUtils.Chat.addInfoChatMessage("Goodbye!");
+			    }
+			}
+			
+			// This line makes the HelloWorld class available for MQS to load.
+			exportModule(HelloWorld);
+			```
+			
+			#### Step 3: See It in Action
+			
+			1.  Save the `hello-world.js` file.
+			2.  Launch Minecraft or, if it's already running, use the **Refresh** button in the `/mqs` GUI.
+			3.  Open the `/mqs` GUI. You should now see "Hello World Script" in the list.
+			4.  Enable the script by clicking its toggle.
+			
+			You should immediately see `[MQS] Hello, World!` appear in your chat. If you disable it, you'll see `[MQS] Goodbye!`.
+			
+			Congratulations, you've created and run your first MQS script!
+			
+			---
+			
+			### A Note on Java Interoperability
+			
+			MQS gives you direct access to many of Minecraft's and Fabric's classes. You don't always need `importClass()`. For standard game classes, you can often use their full "Yarn" mapped name directly.
+			
+			For example, to get the `MinecraftClient` instance, you can do this:
+			
+			```javascript
+			const mc = net.minecraft.client.MinecraftClient.getInstance();
+			
+			if (mc && mc.player) {
+			    MQSUtils.Chat.addSuccessChatMessage("We have a player!");
+			}
+			```
+			
+			We will cover this topic in much more detail in the [[Java Interoperability|Java-Interoperability]] section.
+			
+			---
+			
+			Now that you understand the basics, let's explore the scripting environment in more detail.
+			
+			**➡️ Next Step: [[The Scripting Environment|The-Scripting-Environment]]**
+		EventManager-API.md:
+			The `EventManager` is your gateway to interacting with the game's flow. It allows you to "listen" for specific events—such as a game tick, a player action, or a rendering pass—and execute your own code when they happen.
+			
+			MQS provides a unified `EventManager` that can handle both its own custom events and a wide range of built-in **Fabric API events**.
+			
+			### Core Methods
+			
+			The `EventManager` API is simple and consists of two main functions:
+			
+			*   **`EventManager.register(EventType, callback)`**: Subscribes to an event.
+			*   **`EventManager.unregister(EventType, callback)`**: Unsubscribes from an event.
+			
+			#### `EventManager.register(EventType, callback)`
+			
+			This function registers a listener for a specific event.
+			
+			*   **`EventType`**: The event you want to listen to. This can be one of two things:
+			    1.  A **MQS Event Class**: A class imported via `importClass()` that extends `net.me.event.Event`.
+			    2.  A **Fabric Event Object**: A direct reference to a Fabric event, like `net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK`.
+			*   **`callback(event)`**: A JavaScript function that will be executed when the event occurs. It receives the event object as its first argument.
+			
+			#### `EventManager.unregister(event, callback)`
+			
+			This function removes a listener that you previously registered. It's **crucial** to call this in your script's `onDisable()` method for every event you registered in `onEnable()` to prevent memory leaks and errors.
+			
+			The `unregister` function has three variations:
+			
+			1.  **`EventManager.unregister(EventType, callback)`**: Unregisters a *specific* callback for an event. The `callback` function must be the exact same function reference you used to register.
+			2.  **`EventManager.unregister(EventType)`**: Unregisters *all* callbacks for an event that belong to your script.
+			3.  **`EventManager.unregister()`**: Unregisters *all* callbacks for *all* events that belong to your script. This is a useful catch-all for your `onDisable()` method.
+			
+			---
+			
+			### Example 1: Using a Custom MQS Event
+			
+			This example uses the built-in `StartClientTickEvent` to print a message to the console at the beginning of every client tick.
+			
+			```javascript
+			// @module(main='TickListener', name='Tick Listener Script', version='1.0.0')
+			
+			// Import the specific event class we want to use.
+			const StartClientTickEvent = importClass('net.me.event.events.tick.StartClientTickEvent');
+			
+			class TickListener {
+			    // We store the callback in a property so we can unregister the exact same function instance.
+			    onTickCallback = (event) => {
+			        // The 'event' object contains data related to the event.
+			        // For tick events, we can get the MinecraftClient instance.
+			        const client = event.getClient();
+			        if (client.player) {
+			            println("Client tick started!");
+			        }
+			    };
+			
+			    onEnable() {
+			        println("Registering tick listener...");
+			        EventManager.register(StartClientTickEvent, this.onTickCallback);
+			    }
+			
+			    onDisable() {
+			        println("Unregistering tick listener...");
+			        // It's very important to unregister your listeners!
+			        EventManager.unregister(StartClientTickEvent, this.onTickCallback);
+			    }
+			}
+			
+			exportModule(TickListener);
+			```
+			
+			### Example 2: Using a Fabric API Event
+			
+			This example uses a Fabric event directly to listen for when the client joins a world. This demonstrates how to work with events that have multi-argument callbacks.
+			
+			```javascript
+			// @module(main='JoinListener', name='Join Listener Script', version='1.0.0')
+			
+			// We don't need to import a class, we access the event object directly.
+			const ClientPlayConnectionEvents = net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientPlayConnectionEvents;
+			
+			class JoinListener {
+			    // Fabric event callbacks often have multiple arguments.
+			    // MQS will pass them to your JS function in the correct order.
+			    onJoinCallback = (handler, sender, client) => {
+			        MQSUtils.Chat.addSuccessChatMessage("Successfully joined a world!");
+			    };
+			
+			    onEnable() {
+			        // The first argument is the event object itself, not a class.
+			        EventManager.register(ClientPlayConnectionEvents.JOIN, this.onJoinCallback);
+			    }
+			
+			    onDisable() {
+			        EventManager.unregister(ClientPlayConnectionEvents.JOIN, this.onJoinCallback);
+			    }
+			}
+			
+			exportModule(JoinListener);
+			```
+			
+			### Available MQS Events
+			
+			MQS provides a few of its own simple events for common scenarios:
+			
+			*   `net.me.event.events.tick.StartClientTickEvent`: Fired at the beginning of a client tick.
+			    *   `event.getClient()`: Returns the `MinecraftClient` instance.
+			*   `net.me.event.events.tick.EndClientTickEvent`: Fired at the end of a client tick.
+			    *   `event.getClient()`: Returns the `MinecraftClient` instance.
+			*   `net.me.event.events.MinecraftClientStopEvent`: Fired just before the game shuts down. Useful for final cleanup.
+			
+			For most other scenarios, you should use the events provided by the **[Fabric API](https://fabricmc.net/wiki/tutorial:events)**.
+			
+			---
+			
+			With events covered, let's look at how to create your own commands.
+			
+			**➡️ Next Step: [[CommandManager API|CommandManager-API]]**
+		Examples-and-Recipes.md:
+			This page provides a collection of practical examples and recipes to help you get started with writing your own scripts. Each example is a complete, working script that demonstrates how to use one or more MQS APIs to achieve a specific goal.
+			
+			You can copy and paste any of these examples into a new `.js` file in your `scripts` folder to try them out.
+			
+			### 1. Simple Chat Command: Player Coordinates
+			
+			**Goal:** Create a `/coords` command that prints the player's current coordinates to the chat.
+			
+			**APIs Used:** `CommandManager`, `MQSUtils.Chat`
+			
+			```javascript
+			// @module(main='CoordsCommand', name='Coords Command', version='1.0.0')
+			
+			class CoordsCommand {
+			    onEnable() {
+			        const cmd = CommandManager.builder('coords')
+			            .executes(ctx => {
+			                const player = ctx.getSource().getPlayer();
+			                if (!player) {
+			                    MQSUtils.Chat.addErrorChatMessage("Player not found!");
+			                    return;
+			                }
+			                const pos = player.getPos();
+			                const x = pos.getX().toFixed(2);
+			                const y = pos.getY().toFixed(2);
+			                const z = pos.getZ().toFixed(2);
+			
+			                MQSUtils.Chat.addInfoChatMessage(`Your coordinates: ${x}, ${y}, ${z}`);
+			            });
+			
+			        CommandManager.register(cmd);
+			    }
+			
+			    onDisable() {
+			        CommandManager.unregister('coords');
+			    }
+			}
+			
+			exportModule(CoordsCommand);
+			```
+			
+			### 2. Simple ESP: Pig Highlighter
+			
+			**Goal:** Draw a green box around all nearby pigs.
+			
+			**APIs Used:** `EventManager`, `Render3D`
+			
+			```javascript
+			// @module(main='PigESP', name='Pig ESP', version='1.0.0')
+			
+			const WorldRenderEvents = net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+			const PigEntity = net.minecraft.entity.passive.PigEntity;
+			const Color = java.awt.Color;
+			
+			class PigESP {
+			    onRender = (context) => {
+			        const world = MQSUtils.Mc.getWorld().get();
+			        const player = MQSUtils.Mc.getPlayer().get();
+			
+			        // Prepare the render buffer
+			        const buffer = MQSUtils.Render3D.setupRender(
+			            net.minecraft.client.gl.ShaderProgramKeys.getRenderTypeLines(),
+			            net.minecraft.client.render.VertexFormat.DrawMode.LINES,
+			            net.minecraft.client.render.VertexFormats.LINES,
+			            true // espMode
+			        );
+			
+			        for (const entity of world.getEntities()) {
+			            if (entity instanceof PigEntity && entity.isAlive()) {
+			                const box = entity.getBoundingBox();
+			                MQSUtils.Render3D.drawBox(context, buffer, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, Color.GREEN, true);
+			            }
+			        }
+			
+			        // Finalize rendering
+			        MQSUtils.Render3D.endRender(buffer);
+			    };
+			
+			    onEnable() {
+			        EventManager.register(WorldRenderEvents.AFTER_ENTITIES, this.onRender);
+			    }
+			
+			    onDisable() {
+			        EventManager.unregister(WorldRenderEvents.AFTER_ENTITIES, this.onRender);
+			    }
+			}
+			
+			exportModule(PigESP);
+			```
+			
+			### 3. Keybind Toggled Feature with Config
+			
+			**Goal:** Create a keybind (`V`) that toggles a "fly boost" feature. The boost amount and whether the feature is active should be saved to the config.
+			
+			**APIs Used:** `KeybindManager`, `ConfigManager`, `EventManager`
+			
+			```javascript
+			// @module(main='FlyBoost', name='Fly Boost', version='1.0.0')
+			
+			const KEY_V = 86;
+			const StartClientTickEvent = importClass('net.me.event.events.tick.StartClientTickEvent');
+			
+			class FlyBoost {
+			    // Load settings from config, with default values
+			    isBoostEnabled = ConfigManager.get('boostEnabled', false);
+			    boostMultiplier = ConfigManager.get('boostMultiplier', 3.0);
+			
+			    onToggle = () => {
+			        this.isBoostEnabled = !this.isBoostEnabled;
+			        ConfigManager.set('boostEnabled', this.isBoostEnabled); // Save setting
+			        MQSUtils.Chat.addInfoChatMessage(`Fly Boost is now ${this.isBoostEnabled ? 'ON' : 'OFF'}.`);
+			    };
+			
+			    onTick = (event) => {
+			        const player = event.getClient().player;
+			        if (this.isBoostEnabled && player && player.getAbilities().flying) {
+			            const velocity = player.getVelocity();
+			            const lookVec = player.getRotationVector();
+			
+			            if (event.getClient().options.sprintKey.isPressed()) {
+			                player.setVelocity(
+			                    lookVec.x * this.boostMultiplier,
+			                    lookVec.y * this.boostMultiplier,
+			                    lookVec.z * this.boostMultiplier
+			                );
+			            }
+			        }
+			    };
+			
+			    onEnable() {
+			        KeybindManager.register('Toggle Fly Boost', KEY_V, this.onToggle);
+			        EventManager.register(StartClientTickEvent, this.onTick);
+			    }
+			
+			    onDisable() {
+			        KeybindManager.unregisterAll();
+			        EventManager.unregisterAll();
+			    }
+			}
+			
+			exportModule(FlyBoost);
+			
+			```
+			
+			### 4. Advanced Hooking: Armor Durability Warning
+			
+			**Goal:** Hook the `damage` method on `ItemStack` to warn the player when their armor takes damage and is below 10% durability.
+			
+			**APIs Used:** `HookManager`, `MQSUtils.Chat`, `wrap`
+			
+			```javascript
+			// @module(main='ArmorWarning', name='Armor Durability Warning', version='1.0.0')
+			
+			const ItemStack = net.minecraft.item.ItemStack;
+			
+			class ArmorWarning {
+			    damageHook = (method, args, chain) => {
+			        // We need to wrap 'this' to access its methods with Yarn names
+			        const itemStack = wrap(this);
+			
+			        // Don't do anything if the item isn't damageable
+			        if (!itemStack.isDamageable()) {
+			            return chain(...args); // MUST call chain to continue
+			        }
+			
+			        const currentDamage = itemStack.getDamage();
+			        const maxDamage = itemStack.getMaxDamage();
+			        const durabilityLeft = maxDamage - currentDamage;
+			
+			        // The damage amount is the first argument to the 'damage' method
+			        const damageToApply = args[0];
+			
+			        // Check if the item will be below 10% durability *after* this hit
+			        if (durabilityLeft - damageToApply < maxDamage * 0.1) {
+			            const itemName = itemStack.getName().getString();
+			            MQSUtils.Chat.addWarnChatMessage(`${itemName} is about to break!`);
+			        }
+			
+			        // Always call chain unless you want to cancel the damage
+			        return chain(...args);
+			    };
+			
+			    onEnable() {
+			        HookManager.hook(ItemStack, 'damage', this.damageHook);
+			    }
+			
+			    onDisable() {
+			        HookManager.unhookAll();
+			    }
+			}
+			
+			exportModule(ArmorWarning);
+			```
+			
+			This concludes the MQS Wiki documentation! These examples should provide a solid starting point for developers to build their own amazing scripts.
+		HookManager-API.md:
+			The `HookManager` is the most advanced and powerful API in MQS. It allows you to **intercept and modify the game's own Java method calls** directly from JavaScript. This can be used to change game logic, cancel events before they happen, or react to actions that don't have a corresponding Fabric event.
+			
+			> **⚠️ WARNING: USE WITH EXTREME CAUTION!**
+			> The `HookManager` is a low-level tool. Misusing it can **easily crash your game** or cause unexpected behavior.
+			> *   You are directly modifying the game's code at runtime.
+			> *   Always unhook everything you hook in your `onDisable()` method.
+			> *   Test your hooks thoroughly in a test world.
+			> *   This API is for advanced users who understand the risks.
+			
+			### The Concept: Method Hooking
+			
+			Hooking lets you insert your own JavaScript function into the call stack of a Java method. When the game tries to call that Java method, your JavaScript function runs *first*. From there, you have complete control: you can inspect the arguments, change them, prevent the original method from running entirely, or even modify its return value.
+			
+			### Core Methods
+			
+			The API is simple, but its usage is complex.
+			
+			*   **`HookManager.hook(TargetClass, 'methodName', callback)`**: Injects your function into a Java method.
+			*   **`HookManager.unhook(TargetClass, 'methodName')`**: Removes your hook from a Java method.
+			
+			#### `HookManager.hook(TargetClass, 'methodName', callback)`
+			
+			*   **`TargetClass`**: The Java class containing the method you want to hook. You must get this via `importClass()` or a global package reference (e.g., `net.minecraft.client.network.ClientPlayerEntity`).
+			*   **`'methodName'`** (string): The **Yarn-mapped** name of the method to hook (e.g., `'sendChatMessage'`). MQS handles the remapping to intermediary names automatically.
+			*   **`callback`** (function): The JavaScript function that will be executed when the method is called. This function has a specific signature, which is explained in detail below.
+			
+			#### The Hook Callback: `(method, args, chain)`
+			
+			Your callback function is the heart of the hook. It receives three arguments that give you full control over the method call.
+			
+			```javascript
+			function myHookCallback(method, args, chain) {
+			    // Your logic here...
+			}
+			```
+			
+			*   **`method`**: A Java `Method` object representing the original method being hooked. You will rarely need to interact with this directly.
+			*   **`args`**: A JavaScript `Array` containing the arguments that were passed to the Java method.
+			*   **`chain`**: A special function that you call to proceed to the next hook or, if you are the last hook, the original Java method.
+			
+			#### Controlling the Execution Flow
+			
+			What you do inside your callback determines the outcome of the method call.
+			
+			1.  **Observing and Continuing (No Changes):**
+			    To simply observe a method call without changing anything, inspect the `args` and then call `chain` with the original arguments.
+			
+			    ```javascript
+			    function(method, args, chain) {
+			        println(`Method ${method.getName()} was called with args: ${args}`);
+			        return chain(...args); // The '...' is important!
+			    }
+			    ```
+			
+			2.  **Modifying Arguments:**
+			    To change the arguments before the original method runs, modify the `args` array and then pass the modified array to `chain`.
+			
+			    ```javascript
+			
+			    function(method, args, chain) {
+			        // Let's change the first argument to 'modified!'
+			        args[0] = 'modified!';
+			        return chain(...args);
+			    }
+			    ```
+			
+			3.  **Canceling the Original Method:**
+			    To completely prevent the original Java method from being called, **do not call `chain`**. You can simply `return` from your function.
+			
+			    ```javascript
+			    function(method, args, chain) {
+			        println("The original method was cancelled!");
+			        return; // We don't call chain, so the original method never runs.
+			    }
+			    ```
+			
+			4.  **Overriding the Return Value:**
+			    If you cancel the original method, you can also provide a new return value. Whatever your hook function returns will become the return value of the original call.
+			
+			    ```javascript
+			    // Assume we're hooking a method that returns a boolean
+			    function(method, args, chain) {
+			        // Cancel the original call and force it to return 'true'
+			        return true;
+			    }
+			    ```
+			
+			### Unhooking
+			
+			It is **absolutely critical** to unhook your methods in `onDisable()` to clean up properly.
+			
+			*   `HookManager.unhook(TargetClass, 'methodName')`: Removes your script's hook from the specified method.
+			*   `HookManager.unhookAll()`: A convenient function that removes all hooks owned by the current script. This is the recommended cleanup method.
+			
+			### Full Example: Chat Message Filter
+			
+			This script hooks the `sendChatMessage` method to prevent the user from sending messages containing the word "badword".
+			
+			```javascript
+			// @module(main='ChatFilter', name='Chat Filter Hook', version='1.0.0')
+			
+			// Get a reference to the class we want to hook
+			const ClientPlayerEntity = net.minecraft.client.network.ClientPlayerEntity;
+			
+			class ChatFilter {
+			    chatMessageHook = (method, args, chain) => {
+			        // The first argument to sendChatMessage is the message content.
+			        let message = args[0];
+			
+			        if (message.toLowerCase().includes('badword')) {
+			            MQSUtils.Chat.addErrorChatMessage("You can't say that!");
+			            // Cancel the original method call by not calling chain()
+			            return;
+			        }
+			
+			        if (message.startsWith('!')) {
+			            MQSUtils.Chat.addSuccessChatMessage("You sent a special message!");
+			            message = "✨ " + message.substring(1) + " ✨";
+			            // Modify the argument before continuing
+			            args[0] = message;
+			        }
+			
+			        // Continue to the original method with potentially modified arguments
+			        return chain(...args);
+			    };
+			
+			    onEnable() {
+			        MQSUtils.Chat.addInfoChatMessage("Chat filter enabled!");
+			        HookManager.hook(
+			            ClientPlayerEntity,
+			            'sendChatMessage', // Yarn name of the method
+			            this.chatMessageHook
+			        );
+			    }
+			
+			    onDisable() {
+			        MQSUtils.Chat.addInfoChatMessage("Chat filter disabled!");
+			        // Use unhookAll() for easy and safe cleanup.
+			        HookManager.unhookAll();
+			    }
+			}
+			
+			exportModule(ChatFilter);
+			```
+			
+			---
+			
+			Next, we'll cover the `MQSUtils` library, which provides a set of helpful tools for common tasks.
+			
+			**➡️ Next Step: [[MQSUtils API|MQSUtils-API]]**
+		Java-Interoperability.md:
+			One of the most powerful features of MQS is its deep integration with Java. This allows your JavaScript code to directly create, interact with, and even extend Minecraft's own Java classes. This page covers the three core functions that make this possible: `importClass`, `wrap`, and `extendMapped`.
+			
+			### Understanding the Environment
+			
+			*   **Yarn Mappings:** Minecraft's code is obfuscated. The developer community maintains **Yarn mappings** to give classes, methods, and fields meaningful names (e.g., `net.minecraft.client.MinecraftClient`). MQS is built on these mappings. **You should always use Yarn names** when interacting with Java classes, and MQS will handle the conversion to the actual runtime names for you.
+			*   **Global Packages:** As mentioned in [[The Scripting Environment]], top-level packages like `net.minecraft` are globally available. This means you can often access classes directly without `importClass`.
+			
+			---
+			
+			### `importClass('className')`
+			
+			This is your gateway to accessing Java classes that are not part of the default global packages, or when you want a more explicit reference.
+			
+			*   **Functionality:** It takes the fully-qualified Yarn name of a class and returns a JavaScript object that represents that Java class.
+			*   **What you can do with it:**
+			    *   Call `new` on it to create new instances (e.g., `new MyClass()`).
+			    *   Access its static methods and fields.
+			
+			**Example:**
+			```javascript
+			// Import the Vec3d class
+			const Vec3d = importClass('net.minecraft.util.math.Vec3d');
+			
+			// Create a new instance (call its constructor)
+			const myVector = new Vec3d(10, 20, 30);
+			
+			// Access a static field
+			const zeroVector = Vec3d.ZERO;
+			
+			println(`My vector's X is: ${myVector.getX()}`);
+			println(`The zero vector is: ${zeroVector}`);
+			```
+			
+			---
+			
+			### `wrap(javaObject)`
+			
+			When you receive an object from a Java source (like an event callback or a method's return value), it's a "raw" Java object. The `wrap` function converts this raw object into a smart JavaScript proxy that understands Yarn mappings.
+			
+			*   **Functionality:** Takes a raw Java object and returns a JavaScript proxy.
+			*   **Why use it?** The wrapped proxy allows you to call methods and access fields using their Yarn names, which is much more convenient and reliable than using obfuscated runtime names.
+			
+			**Example:**
+			Let's say a hypothetical event gives you a raw `itemStack` object.
+			
+			```javascript
+			// Assume `rawItemStack` is a raw Java object from an event.
+			const wrappedStack = wrap(rawItemStack);
+			
+			// Now you can use Yarn names to interact with it.
+			// MQS automatically maps 'getName' to its runtime equivalent.
+			const itemName = wrappedStack.getName().getString();
+			
+			// You can also access fields. The '$' suffix ensures you are
+			// accessing a field, not a method with the same name.
+			const count = wrappedStack.count$;
+			
+			println(`Item: ${itemName}, Count: ${count}`);
+			```
+			> **Note:** MQS often wraps return values for you automatically, but `wrap()` is there for cases where you receive a raw object.
+			
+			---
+			
+			### `extendMapped({...})`
+			
+			This is the most advanced interoperability tool. It allows you to create a new JavaScript class that **extends a Java class**, letting you override its methods with your own JavaScript logic.
+			
+			#### Configuration Object
+			
+			The `extendMapped` function takes a single configuration object with the following properties:
+			
+			*   **`extends`**: The Java class you want to extend. This must be a reference obtained from `importClass` or a global package.
+			*   **`implements`**: (Optional) An array of Java interfaces your new class should implement.
+			*   **`overrides`**: An object containing the methods you want to override. The keys are the Yarn method names (as strings), and the values are your JavaScript functions.
+			*   **`addons`**: (Optional) An object for adding new, JavaScript-only properties and methods to your class instances.
+			
+			#### Special Keywords in an Instance
+			
+			When you are inside an overridden method, you have access to special keywords via `this`:
+			
+			*   **`this._super`**: An object that allows you to call the original, non-overridden Java methods of the parent class.
+			*   **`this.instance`**: A *wrapped* proxy of the underlying Java instance. Use this to call other methods on the object using Yarn names.
+			*   **`this._self`**: The *raw*, unwrapped Java instance.
+			
+			#### Example: Creating a Custom `Item`
+			
+			This example creates a brand-new item that, when used, prints a message to chat.
+			
+			```javascript
+			// @module(main='CustomItemScript', name='Custom Item', version='1.0.0')
+			
+			// 1. Get references to the Java classes we will extend and use.
+			const Item = net.minecraft.item.Item;
+			const ItemGroup = net.minecraft.item.ItemGroup;
+			const World = net.minecraft.world.World;
+			const PlayerEntity = net.minecraft.entity.player.PlayerEntity;
+			const Hand = net.minecraft.util.Hand;
+			const TypedActionResult = net.minecraft.util.TypedActionResult;
+			
+			// 2. Define our new class using extendMapped
+			const MyCustomItem = extendMapped({
+			    // We are extending the base Item class
+			    extends: Item,
+			
+			    // Define the methods we want to override
+			    overrides: {
+			        // We override the 'use' method.
+			        // Its signature in Java is: use(World, PlayerEntity, Hand)
+			        'use': function(world, player, hand) {
+			            if (!world.isClient()) {
+			                // On the logical server, do nothing.
+			                return TypedActionResult.pass(player.getStackInHand(hand));
+			            }
+			
+			            // On the client, print a message!
+			            MQSUtils.Chat.addSuccessChatMessage("You used the custom item!");
+			
+			            // Call the original Java method using this._super
+			            // This ensures default behavior still runs if needed.
+			            return this._super.use(world, player, hand);
+			        }
+			    },
+			
+			    // Add a new JS-only method
+			    addons: {
+			        'myJsMethod': function() {
+			            println("This is a method that only exists in JavaScript!");
+			        }
+			    }
+			});
+			
+			
+			class CustomItemScript {
+			    onEnable() {
+			        // 3. Create an instance of our new item class.
+			        // We pass constructor arguments just like any other class.
+			        // The Item constructor takes Item.Settings.
+			        const itemSettings = new Item.Settings().group(ItemGroup.MISC);
+			        const myItemInstance = new MyCustomItem(itemSettings);
+			
+			        // You would typically register this item with the game here.
+			        // (Item registration is a complex topic beyond this example).
+			
+			        // You can call your addon method
+			        myItemInstance.myJsMethod();
+			    }
+			
+			    onDisable() {
+			        // Cleanup logic here
+			    }
+			}
+			
+			exportModule(CustomItemScript);
+			```
+			
+			This powerful feature allows for deep customization of game mechanics directly from your scripts.
+			
+			---
+			
+			This concludes the core developer documentation. The next section will provide concrete examples and recipes.
+			
+			**➡️ Next Step: [[Examples & Recipes|Examples-and-Recipes]]**
+		KeybindManager-API.md:
+			The `KeybindManager` API allows you to register custom keybinds that can trigger actions in your scripts. These keybinds are automatically saved per-script and can be configured by users in the "Keybinds" screen of the MQS menu.
+			
+			### Core Methods
+			
+			Like the `EventManager`, the `KeybindManager` API is straightforward and consists of two main functions:
+			
+			*   **`KeybindManager.register(...)`**: Creates and registers a new keybind.
+			*   **`KeybindManager.unregister('name')`**: Removes a keybind.
+			
+			#### `KeybindManager.register(name, defaultKey, callback, [isRepeatable], [debounceMs])`
+			
+			This function registers a new keybind linked to your script.
+			
+			*   **`name`** (string): The name of the keybind as it will appear in the GUI (e.g., "Toggle Sprint"). **This is required.**
+			*   **`defaultKey`** (integer): The default [GLFW Key Code](https://www.glfw.org/docs/latest/group__keys.html) for this keybind. Users can change this later. To leave a keybind unbound by default, use `-1`. **This is required.**
+			*   **`callback`** (function): The JavaScript function that will be executed when the key is pressed. **This is required.**
+			*   **`isRepeatable`** (boolean, optional, default: `false`): If `true`, the `callback` function will be fired continuously every tick while the key is held down. If `false`, it only fires once on the initial press.
+			*   **`debounceMs`** (integer, optional, default: `100`): The cooldown in milliseconds after a key is released before it can be pressed again. This prevents accidental double-presses.
+			
+			#### `KeybindManager.unregister('name')`
+			
+			This function removes a keybind that you previously registered. You **must** call this in your script's `onDisable()` method to ensure your keybinds are properly cleaned up.
+			
+			*   **`name`** (string): The name of the keybind you want to unregister. This must match the name you used to register it.
+			
+			You can also call `KeybindManager.unregister()` with no arguments to unregister all keybinds owned by the current script.
+			
+			---
+			
+			### Example: A Simple Toggle Keybind
+			
+			This script registers a keybind that toggles a boolean flag and prints its status to the chat.
+			
+			```javascript
+			// @module(main='ToggleKeybind', name='Toggle Keybind Script', version='1.0.0')
+			
+			// We'll use the 'G' key as our default.
+			// You can find key codes here: https://www.glfw.org/docs/latest/group__keys.html
+			// Or by searching for "GLFW Key Codes".
+			const KEY_G = 71;
+			
+			class ToggleKeybind {
+			    isToggled = false;
+			
+			    toggleAction = () => {
+			        this.isToggled = !this.isToggled;
+			        const status = this.isToggled ? "§aON" : "§cOFF";
+			        MQSUtils.Chat.addInfoChatMessage(`My feature is now ${status}`);
+			    };
+			
+			    onEnable() {
+			        // Register the keybind.
+			        // It's not repeatable, so the action only fires once per press.
+			        KeybindManager.register(
+			            'Toggle My Feature', // Name displayed in the GUI
+			            KEY_G,               // Default key
+			            this.toggleAction    // Function to call
+			        );
+			    }
+			
+			    onDisable() {
+			        // IMPORTANT: Always unregister your keybinds!
+			        KeybindManager.unregister('Toggle My Feature');
+			    }
+			}
+			
+			exportModule(ToggleKeybind);
+			```
+			
+			### How to Find Key Codes
+			
+			The `defaultKey` parameter requires a numerical **GLFW key code**. You can find a complete list on the [official GLFW documentation website](https://www.glfw.org/docs/latest/group__keys.html).
+			
+			Here are some common key codes:
+			
+			| Key | Code | | Key | Code |
+			|---|---|---|---|---|
+			| A - Z | 65 - 90 | | `SPACE` | 32 |
+			| 0 - 9 | 48 - 57 | | `ENTER` | 257 |
+			| F1 - F12 | 290 - 301 | | `SHIFT` | 340 |
+			| `ESCAPE` | 256 | | `CONTROL` | 341 |
+			| Mouse Button 1 (Left) | 0 | | Mouse Button 2 (Right) | 1 |
+			| Mouse Button 3 (Middle) | 2 | | Mouse Button 4 (Side) | 3 |
+			
+			---
+			
+			Next, we'll cover how to save data and settings for your script.
+			
+			**➡️ Next Step: [[ConfigManager API|ConfigManager-API]]**
+		MQSUtils-API.md:
+			`MQSUtils` is a global object that provides a collection of utility libraries for common scripting tasks. It helps simplify actions like rendering, sending chat messages, and getting information about the game state, so you don't have to write boilerplate code.
+			
+			The `MQSUtils` object is structured as a container for other specialized utility objects.
+			
+			### Accessing Utilities
+			
+			You access each utility as a property of the main `MQSUtils` object. For example:
+			
+			```javascript
+			// To send a chat message:
+			MQSUtils.Chat.addInfoChatMessage("Hello from MQSUtils!");
+			
+			// To get the camera's position:
+			const camPos = MQSUtils.Camera.getCameraPos();
+			```
+			
+			---
+			
+			### Available Utility Libraries
+			
+			Here is a summary of all the utility objects available under `MQSUtils`.
+			
+			#### `MQSUtils.Chat`
+			Provides functions for interacting with the player's chat. Based on `ChatUtils.java`.
+			*   `addInfoChatMessage(message, [prefix=true])`: Shows a client-side message in chat with neutral formatting.
+			*   `addSuccessChatMessage(message, [prefix=true])`: Shows a message in green.
+			*   `addWarnChatMessage(message, [prefix=true])`: Shows a message in gold.
+			*   `addErrorChatMessage(message, [prefix=true])`: Shows a message in red.
+			*   `addRawMessage(message)`: Shows a message with no prefix or special coloring.
+			*   `sendChatMessage(message)`: Sends a message to the server as if the player typed it.
+			*   `sendChatCommand(command)`: Executes a command (e.g., `/home`).
+			
+			#### `MQSUtils.Render2D`
+			Provides functions for drawing simple 2D shapes on the screen. This is typically used inside a render event. Based on `Render2DUtils.java`.
+			*   `drawRect(context, x, y, width, height, color)`
+			*   `drawOutline(context, x, y, width, height, lineWidth, color)`
+			*   `drawRoundedRect(context, x, y, width, height, radius, quality, color)`
+			*   `drawRoundedOutline(context, x, y, width, height, radius, lineWidth, quality, color)`
+			*   `drawImage(identifier, x1, y1, x2, y2, rotation, parity, color)`
+			
+			#### `MQSUtils.TextRender`
+			Provides functions for drawing text on the screen. It uses a custom font for better readability and scaling. Based on `TextRenderUtils.java`.
+			*   `drawCustomText(context, text, x, y, color, shadow, scale)`
+			*   `drawCustomCenteredText(context, text, x, y, color, shadow, scale)`
+			
+			#### `MQSUtils.Render3D`
+			Provides functions for drawing simple 3D shapes in the world. This is typically used inside a world render event. Based on `Render3DUtils.java`.
+			*   `drawLine(context, bufferBuilder, color, x1, y1, z1, x2, y2, z2, width, espMode)`
+			*   `drawBox(context, bufferBuilder, minX, minY, minZ, maxX, maxY, maxZ, color, espMode)`
+			
+			#### `MQSUtils.Mc`
+			A small utility for conveniently getting core Minecraft client instances. Based on `McUtils.java`.
+			*   `getMc()`: Returns an `Optional<MinecraftClient>`.
+			*   `getPlayer()`: Returns an `Optional<ClientPlayerEntity>`.
+			*   `getWorld()`: Returns an `Optional<ClientWorld>`.
+			*   *(Note: Since you are in JavaScript, you'll need to handle the `Optional` by checking `isPresent()` and then calling `get()`)*
+			
+			#### `MQSUtils.Camera`
+			A utility for getting information about the camera's position. Based on `CameraUtils.java`.
+			*   `getCameraPos()`: Returns the camera's `Vec3d` position.
+			*   `getCameraBlockPos()`: Returns the camera's `BlockPos`.
+			
+			#### `MQSUtils.Color`
+			A utility for color manipulation. Based on `ColorUtils.java`.
+			*   `getRainbowColor(speed, saturation, brightness)`: Returns an integer color value that cycles through the rainbow.
+			
+			---
+			
+			This concludes the overview of the main MQS APIs. The final developer guide page will cover Java Interoperability in more detail.
+			
+			**➡️ Next Step: [[Java Interoperability|Java-Interoperability]]**
+		Performance-Tuning.md:
+			# Performance Tuning (JVM Arguments)
+			
+			My QOL Scripts uses the GraalJS engine, which can run in two modes: a slower "interpreted" mode and a much faster "JIT-compiled" mode. By default, Minecraft's JVM does not enable the features required for JIT compilation, so you may see a warning in your logs about a "fallback runtime."
+			
+			For the best performance, especially when running complex scripts, it is **highly recommended** that you add the following JVM arguments to your Minecraft launch configuration.
+			
+			---
+			
+			### Recommended Arguments for Developers
+			
+			Add the following arguments to your JVM configuration:
+			
+			```
+			-XX:+EnableJVMCI -XX:+EnableDynamicAgentLoading
+			```
+			
+			*   **`-XX:+EnableJVMCI`**
+			    *   **What it does:** Enables the **Java Virtual Machine Compiler Interface**. This is the key that allows GraalJS to use its high-performance, just-in-time (JIT) compiler.
+			    *   **Impact:** This can result in a massive performance boost for your JavaScript code, making your scripts run much faster and smoother. This is the single most important performance flag for MQS.
+			
+			*   **`-XX:+EnableDynamicAgentLoading`**
+			    *   **What it does:** Allows Java agents to be attached to the game after it has already started. MQS uses this for the `HookManager` API.
+			    *   **Impact:** This argument is required for the advanced `HookManager.hook()` functionality to work reliably on some newer Java versions.
+			
+			### Optional Argument to Hide Warnings
+			
+			If you are unable or do not wish to enable JVMCI, you can hide the performance warning message from your logs with this argument:
+			
+			*   **`-Dpolyglot.engine.WarnInterpreterOnly=false`**
+			    *   **What it does:** Disables the console warning about GraalJS running in the slower interpreted mode.
+			
+			---
+			
+			### How to Add JVM Arguments
+			
+			These instructions are for the official Minecraft Launcher. The process is similar for other launchers like Prism or the Modrinth App.
+			
+			1.  Open the **Minecraft Launcher**.
+			2.  Go to the **"Installations"** tab.
+			3.  Hover over your Fabric installation and click the **three dots (...)**, then select **"Edit"**.
+			4.  Click **"More Options"** to reveal the "JVM Arguments" text box.
+			5.  In the text box, add the recommended arguments. It's best to add them to the beginning of the line.
+			
+			**Example:**
+			
+			
+			
+			Before:
+			`-Xmx2G ...`
+			
+			After:
+			`-XX:+EnableJVMCI -XX:+EnableDynamicAgentLoading -Xmx2G ...`
+			
+			6.  Click **"Save"** and launch the game. The performance warning should now be gone, and your scripts will run much faster!
+		The-Scripting-Environment.md:
+			Every script you write runs within a carefully configured environment provided by MQS. This environment gives you access to powerful APIs, utility functions, and direct interoperability with Minecraft's own code. Understanding this environment is key to unlocking the full potential of MQS.
+			
+			### The Engine: GraalJS
+			
+			MQS uses the **GraalJS** engine, which is a high-performance implementation of JavaScript. It supports the modern **ECMAScript 2024** standard, so you can use features like `class`, `const`, `let`, arrow functions, async/await, and more.
+			
+			---
+			
+			### Global Objects & Functions
+			
+			When your script is executed, MQS injects several global objects and functions into its scope. You can use these anywhere in your script without needing to import them.
+			
+			#### Core Functions
+			
+			*   `println(...)` and `print(...)`
+			    *   **Description:** Simple functions for printing output. This is very useful for quick debugging.
+			    *   **Output:** By default, output goes to the main game console/log file. If you enable [[Log Redirection|Configuration]], the output will appear directly in the [[The MQS Console|The-MQS-Console]].
+			    *   **Example:** `println("My value is: " + myVariable);`
+			
+			*   `exportModule(YourClass)`
+			    *   **Description:** This function is essential for making your main script class visible to MQS. You must call this with your main class as the argument for your script to be discoverable.
+			    *   **Reference:** [[Creating Your First Script|Creating-Your-First-Script]]
+			
+			#### Java Interoperability Functions
+			
+			These functions are your primary tools for working with Java classes and objects from within JavaScript.
+			
+			*   `importClass('...')`
+			    *   **Description:** Loads a Java class so you can interact with it. It returns a wrapper that allows you to call static methods, access static fields, and create new instances (`new MyClass()`).
+			    *   **Argument:** You must provide the **Yarn-mapped** fully-qualified class name (e.g., `net.minecraft.item.Items`).
+			    *   **Reference:** [[Java Interoperability|Java-Interoperability]]
+			
+			*   `extendMapped({...})`
+			    *   **Description:** A powerful function that allows you to create a new JavaScript class that extends a Java class. This is the primary way to override game methods.
+			    *   **Reference:** [[Java Interoperability|Java-Interoperability]]
+			
+			*   `wrap(javaObject)`
+			    *   **Description:** Takes a raw Java object (e.g., one you receive from an event callback) and wraps it in a proxy. This proxy allows you to access its methods and fields using their developer-friendly Yarn names instead of intermediary names.
+			    *   **Reference:** [[Java Interoperability|Java-Interoperability]]
+			
+			#### Built-in API Managers
+			
+			MQS provides several manager objects that expose the core APIs of the mod. Each of these is a gateway to a different subsystem.
+			
+			*   **`EventManager`**: For registering and unregistering callbacks for in-game events.
+			    *   **Reference:** [[EventManager API|EventManager-API]]
+			*   **`CommandManager`**: For creating new client-side chat commands.
+			    *   **Reference:** [[CommandManager API|CommandManager-API]]
+			*   **`KeybindManager`**: For registering custom keybinds.
+			    *   **Reference:** [[KeybindManager API|KeybindManager-API]]
+			*   **`ConfigManager`**: For saving and loading script-specific data.
+			    *   **Reference:** [[ConfigManager API|ConfigManager-API]]
+			*   **`HookManager`**: (Advanced) For intercepting and modifying Java method calls.
+			    *   **Reference:** [[HookManager API|HookManager-API]]
+			*   **`MQSUtils`**: A collection of utility objects for common tasks like rendering and chat.
+			    *   **Reference:** [[MQSUtils API|MQSUtils-API]]
+			
+			#### Global Packages
+			
+			For convenience, the top-level packages for Minecraft, Fabric, and Mojang are available globally. This means you can access classes directly without needing to use `importClass` every time, which is great for readability.
+			
+			**Example:**
+			```javascript
+			// This is equivalent to:
+			// const MinecraftClient = importClass('net.minecraft.client.MinecraftClient');
+			// const mc = MinecraftClient.getInstance();
+			
+			const mc = net.minecraft.client.MinecraftClient.getInstance();
+			```
+			The available top-level packages include `net`, `com`, `org`, and more.
+			
+			---
+			
+			### The Scripting Context
+			
+			It's important to remember that most MQS APIs need to know which script is calling them. MQS handles this automatically by tracking the "current script context." This works seamlessly as long as you call the APIs from within your script's lifecycle methods (`onEnable`, `onDisable`) or from a callback you registered (like for an event or command).
+			
+			If you try to use an API from an asynchronous context (like a `setTimeout` that fires later), the context may be lost, and the API call will fail.
+			
+			---
+			
+			This covers the environment your scripts operate in. Now, let's dive into the specifics of each API, starting with the `EventManager`.
+			
+			**➡️ Next Step: [[EventManager API|EventManager-API]]**
+	Home.md:
+		## Welcome to the My QOL Scripts (MQS) Wiki!
+		
+		**My QOL Scripts (MQS)** is a client-side mod for **Minecraft 1.21.4** that runs on the **Fabric** mod loader. It provides a powerful JavaScript (GraalJS) engine, allowing you to write your own scripts to add features, automate tasks, and customize your Minecraft experience in ways you've always imagined.
+		
+		Whether you want to simply download and use pre-made scripts from the community or dive deep into creating your own powerful tools, this wiki is your central resource for everything MQS.
+		
+		### Requirements
+		*   **Minecraft Version:** `1.21.4`
+		*   **Mod Loader:** `Fabric`
+		*   **Required Dependency:** `Fabric API`
+		
+		### Perfomances
+		
+		If you have issues with perfomances using the mod please take a look on [[Performance-Tuning|Performance-Tuning]]
+		
+		### Key Features
+		
+		*   **Powerful Scripting Engine:** Write modern JavaScript (ECMAScript 2024) using the high-performance GraalJS engine, right inside Minecraft.
+		*   **Rich APIs:** Interact with the game through a comprehensive set of APIs for Events, Commands, Keybinds, Configuration, Rendering, and more.
+		*   **Advanced Hooking:** Intercept and modify the game's own logic with an advanced, in-memory method hooking system. (Use with care!)
+		*   **In-Game Management:** Easily enable, disable, and manage your scripts through a clean in-game GUI and a powerful integrated console.
+		*   **Automatic Configuration:** Enjoy a per-script configuration system that automatically saves settings and keybinds, making your scripts feel like native features.
+		
+		### Where to Go Next?
+		
+		<br/>
+		
+		**For Users:**
+		
+		*   **[[User Guide|User-Guide]]**: ➡️ The complete guide for installing the mod, managing scripts, and using all its features.
+		<br/>
+		
+		**For Developers:**
+		
+		*   **[[API Reference|API-Reference]]**: 📖 The complete technical documentation for the MQS scripting APIs.
+	user/
+		Configuration.md:
+			My QOL Scripts (MQS) uses a simple and powerful file-based configuration system. All configuration files are stored in the `my-qol-scripts` folder within your main Minecraft directory (`.minecraft`).
+			
+			There are two types of configuration files: the **global config** for the mod itself, and **per-script configs** for individual scripts.
+			
+			### Global Configuration (`mqs_config.json`)
+			
+			This file controls the core settings of the MQS mod. It is located at:
+			`<Your Minecraft Folder>/my-qol-scripts/mqs_config.json`
+			
+			You can edit these settings in-game via the [[Settings Screen|Settings-Screen]], or by editing the file directly with a text editor (the game must be closed).
+			
+			Here are the available options:
+			
+			*   **`logRedirect`** (boolean, default: `false`)
+			    *   If `true`, all of Minecraft's internal logs will be redirected to the [[The MQS Console|The-MQS-Console]]. This is extremely useful for debugging scripts, as it will show errors and `println` statements that might otherwise only appear in log files.
+			    *   This is the same setting controlled by the `logredirect` console command.
+			
+			*   **`allowAllClasses`** (boolean, default: `false`)
+			    *   **⚠️ Security Warning:** This is a dangerous setting. By default, MQS restricts scripts to a safe subset of Java classes. Setting this to `true` gives scripts the ability to access any Java class, which could potentially be used for malicious purposes.
+			    *   **Only enable this if you are a developer or if you completely trust every script you have installed.**
+			    *   This is the same setting controlled by the `allowallclasses` console command. A script refresh is required for it to take effect.
+			
+			*   **`showEnableDisableToast`** (boolean, default: `true`)
+			    *   If `true`, a small "toast" notification will appear in the corner of your screen whenever you enable or disable a script, providing instant feedback.
+			
+			---
+			
+			### Per-Script Configuration (`configs/*.json`)
+			
+			MQS provides every script with its own dedicated configuration file. This allows script creators to save settings, and it's also where MQS stores the keybinds you configure in the GUI.
+			
+			These files are located in:
+			`<Your Minecraft Folder>/my-qol-scripts/configs/`
+			
+			#### How it Works
+			
+			*   **Automatic Creation:** A config file is created for a script the first time it is enabled or the first time it saves a value.
+			*   **Automatic Saving:** Configs for all running scripts are saved automatically when you close the game. You can also save them manually with the `/mqs script save` or `saveconfig` commands.
+			*   **Automatic Deletion:** To keep your folder clean, if a script is disabled and has no custom data saved (e.g., only `enabled: false`), its config file will be deleted automatically.
+			*   **Naming:** The filename is based on the script's unique ID (e.g., `auto-sprint.js:Auto Sprint` becomes `auto-sprint.js-Auto-Sprint.json`).
+			
+			#### For Users
+			
+			As a user, you will rarely need to edit these files directly. The main reason to look here would be to see what data a script is saving or to manually change a keybind's keycode.
+			
+			#### For Developers
+			
+			As a script developer, this is your personal storage space. You can read and write any data you want using the [[ConfigManager API|ConfigManager]]. The `enabled` key and a `keybinds` object are managed by MQS, but you are free to add any other keys you need.
+			
+			**Example `configs/my-cool-script.js-My-Cool-Script.json`:**
+			```json
+			{
+			  "enabled": true,
+			  "keybinds": {
+			    "toggle-feature": 71
+			  },
+			  "someCustomSetting": "hello world",
+			  "anotherSetting": 123
+			}
+		Getting-Started-with-Scripts.md:
+			Now that you have My QOL Scripts (MQS) installed, it's time to add your first script! This guide explains what scripts are, where to put them, and how to activate them in-game.
+			
+			### What are Scripts?
+			
+			Scripts are simple text files with a `.js` extension that contain JavaScript code. MQS reads these files and uses them to add new features to your game. A script could be anything from a small utility that tells you your coordinates to a complex new HUD element.
+			
+			You don't need to know how to code to use scripts; you can download scripts made by others and use MQS to manage them.
+			
+			### Finding the `scripts` Folder
+			
+			When you first run Minecraft with MQS installed, it automatically creates a special folder for you. This is where you will place all your script files.
+			
+			The folder is located at:
+			
+			`<Your Minecraft Folder>/my-qol-scripts/scripts/`
+			
+			For example, on Windows, this would typically be:
+			`%appdata%\.minecraft\my-qol-scripts\scripts\`
+			
+			### How to Add and Activate a Script
+			
+			Follow these simple steps to add a new script to your game.
+			
+			#### Step 1: Get a Script
+			
+			First, you need a script file. You can find scripts created by the community.
+			
+			For this example, let's assume you've downloaded a file named `my-cool-script.js`.
+			
+			#### Step 2: Place the Script in the Folder
+			
+			Move the `my-cool-script.js` file into the `.../my-qol-scripts/scripts/` folder that we located earlier.
+			
+			#### Step 3: Activate the Script In-Game
+			
+			There are two ways to get MQS to recognize your new script:
+			
+			1.  **Restart Your Game:** MQS automatically discovers all scripts in the folder when Minecraft starts.
+			2.  **Refresh In-Game (Recommended):** If your game is already running, you don't need to restart!
+			    *   Open the MQS menu by typing `/mqs` in chat.
+			    *   Click the **Refresh** button (the one with the circular arrows icon). This will rescan your scripts folder.
+			
+			![Screenshot of Refresh Button](link-to-screenshot-of-refresh-button)
+			
+			#### Step 4: Enable the Script
+			
+			Once MQS has discovered your script, it will appear in the main GUI list, but it will be disabled by default.
+			
+			1.  Open the MQS menu (`/mqs`).
+			2.  Find your script in the list.
+			3.  Click the **toggle switch** on the right to enable it. The indicator will turn from red to green.
+			
+			![Screenshot of Script Toggle](link-to-screenshot-of-toggle)
+			
+			That's it! The script is now active. To disable it, simply click the toggle switch again.
+			
+			---
+			
+			You now know how to install the mod and manage scripts. The next section will give you a full tour of the main GUI.
+			
+			**➡️ Next Step: [[The Main GUI|The-Main-GUI]]**
+		In-Game-Commands.md:
+			While the GUI is great for general management, My QOL Scripts (MQS) also provides a comprehensive set of chat commands for quick and direct control. All MQS commands are **client-side**, meaning they won't be sent to the server and won't be seen by other players.
+			
+			### Command Structure
+			
+			All MQS commands start with `/mqs`. The general structure is:
+			
+			`/mqs <sub-command> [arguments...]`
+			
+			---
+			
+			### Core Commands
+			
+			#### `/mqs`
+			The base command with no arguments.
+			*   **Action:** Opens the main script management GUI.
+			*   **Alias:** `/mqs screen allscripts`
+			
+			#### `/mqs update`
+			*   **Action:** Checks for new versions of the MQS mod itself on GitHub. If an update is found, it will display the changelog and begin downloading the new version. The update will be applied the next time you restart Minecraft.
+			*   **Note:** This command cannot be used in a development environment.
+			
+			---
+			
+			### Script Management (`/mqs script`)
+			
+			These commands allow you to manage your scripts directly from chat. They are especially useful for keybinds or automated systems.
+			
+			#### `/mqs script list`
+			*   **Action:** Prints a list of all available scripts and their current status (enabled/disabled) directly into your chat.
+			
+			#### `/mqs script enable <script_id>`
+			*   **Action:** Enables a script.
+			*   **Argument:**
+			    *   `script_id`: The ID of the script you want to enable. The ID is the script's filename and its module name, joined by a colon (e.g., `my-script.js:My Cool Script`). You can use tab-completion to see a list of disabled scripts.
+			*   **Example:** `/mqs script enable "auto-sprint.js:Auto Sprint"`
+			
+			#### `/mqs script disable <script_id>`
+			*   **Action:** Disables a currently running script.
+			*   **Argument:**
+			    *   `script_id`: The ID of the script to disable. Tab-completion will suggest currently running scripts.
+			
+			#### `/mqs script reload <script_id>`
+			*   **Action:** A shortcut for disabling and then immediately re-enabling a script. This is useful for reloading a script after you've saved changes to its file.
+			*   **Argument:**
+			    *   `script_id`: The ID of the script to reload.
+			
+			#### `/mqs script refresh`
+			*   **Action:** Rescans the scripts folder and disables all currently running scripts. This is useful if you have added or removed script files and want to start fresh.
+			
+			#### `/mqs script refreshandreenable`
+			*   **Action:** Rescans the scripts folder and then attempts to re-enable all scripts that were running before the refresh. This is the same action performed by the "Refresh" button in the GUI.
+			
+			#### `/mqs script save <script_id>`
+			*   **Action:** Manually saves the configuration for a specific running script.
+			*   **Argument:**
+			    *   `script_id`: The ID of the script whose config you want to save.
+			
+			#### `/mqs script saveall`
+			*   **Action:** Saves the configurations for all currently running scripts. This is done automatically when you close the game, but can be triggered manually if needed.
+			
+			---
+			
+			### Screen Management (`/mqs screen`)
+			
+			These commands provide direct access to the various MQS screens.
+			
+			*   `/mqs screen allscripts` - Opens the main script list GUI.
+			*   `/mqs screen moreoptions` - Opens the "More Options" screen.
+			*   `/mqs screen keybinds` - Opens the keybind configuration screen.
+			*   `/mqs screen settings` - Opens the MQS settings screen.
+			*   `/mqs screen console` - Opens the MQS console interface.
+			
+			---
+			
+			For even more advanced control, check out the MQS Console, which has its own set of commands.
+			
+			**➡️ Next Step: [[The MQS Console|The-MQS-Console]]**
+		Installation.md:
+			Before you can start using My QOL Scripts (MQS), you need to make sure you have the correct setup. This guide will walk you through the installation process step-by-step.
+			
+			### Requirements
+			
+			To use MQS, you will need the following:
+			
+			1.  **Minecraft 1.21.4**.
+			2.  **[Fabric Loader](https://fabricmc.net/use/installer/)**: The mod loader that runs Fabric mods.
+			3.  **[Fabric API](https://modrinth.com/mod/fabric-api/versions?c=release&g=1.21.4)**: A core library required by almost all Fabric mods.
+			4.  **My QOL Scripts (MQS)**: The mod itself! You can download it from [the Releases page](https://github.com/trethore/MQS/releases).
+			
+			---
+			
+			### Installation Steps
+			
+			#### Step 1: Install Fabric Loader
+			
+			If you don't already have Fabric installed for Minecraft 1.21.4, follow these instructions. If you do, you can skip to Step 2.
+			
+			1.  Go to the [Fabric Loader download page](https://fabricmc.net/use/installer/).
+			2.  Download the Universal JAR or the Windows installer.
+			3.  Run the installer.
+			4.  Make sure "Minecraft Version" is set to `1.21.4`.
+			5.  Click "Install". This will create a new "fabric-loader-1.21.4" profile in your Minecraft Launcher.
+			
+			#### Step 2: Download the Mods
+			
+			You need two files: **Fabric API** and **MQS**.
+			
+			1.  Download the **Fabric API** for Minecraft `1.21.4`. You can find it on [Modrinth](https://modrinth.com/mod/fabric-api/versions?c=release&g=1.21.4).
+			2.  Download the latest version of **My QOL Scripts (MQS)** for Minecraft `1.21.4` from the location of your choice.
+			
+			You should now have two `.jar` files.
+			
+			#### Step 3: Add Mods to Your `mods` Folder
+			
+			1.  Open your Minecraft game directory.
+			    *   **On Windows:** Press `WIN` + `R`, type `%appdata%\.minecraft`, and press Enter.
+			    *   **On macOS:** In Finder, click Go > Go to Folder, and type `~/Library/Application Support/minecraft`.
+			    *   **On Linux:** The folder is usually located at `~/.minecraft`.
+			2.  Find the `mods` folder inside your `.minecraft` directory. If it doesn't exist, simply create it.
+			3.  Move the two `.jar` files (Fabric API and MQS) you downloaded into this `mods` folder.
+			
+			#### Step 4: Launch Minecraft
+			
+			1.  Open the Minecraft Launcher.
+			2.  Select the **fabric-loader-1.21.4** profile from the installations list.
+			3.  Click "Play".
+			
+			### How to Verify the Installation
+			
+			You'll know the mod is working correctly if:
+			
+			*   You can join a world (or server).
+			*   Typing `/mqs` into the chat opens the main MQS user interface.
+			*   A new folder named `my-qol-scripts` has been created inside your `.minecraft` directory.
+			
+			---
+			
+			You are now ready to start using MQS! Your next step is to learn how to add scripts.
+			
+			**➡️ Next Step: [[Getting Started with Scripts|Getting-Started-with-Scripts]]**
+		Keybinds-Screen.md:
+			# Keybinds Screen
+			
+			The Keybinds screen is where you can view and customize all the keybinds registered by your active scripts. This allows you to resolve conflicts and set up your controls exactly how you like them.
+			
+			You can access this screen from the "More Options" menu in the main `/mqs` GUI or by running the command `/mqs screen keybinds`.
+			
+			[Image of the Keybinds Screen]
+			
+			---
+			
+			### How to Rebind a Key
+			
+			The screen lists keybinds grouped by the script that owns them.
+			
+			1.  **Find the Keybind:** Scroll through the list to find the keybind you wish to change.
+			2.  **Click the Button:** Click the button on the right that shows the current key. The text will change to `> ... <`, indicating that MQS is now listening for your input.
+			3.  **Press the New Key:** Press any key on your keyboard or any button on your mouse. This will become the new binding.
+			    *   To **unbind** a key, press the `Escape` key while it is listening. The keybind will then show as "UNBOUND".
+			
+			Your changes are saved automatically and will persist between game sessions.
+			
+			### For Developers
+			
+			If you are a script developer, you can add your own keybinds to this screen using the [[KeybindManager API|KeybindManager-API]].
+		Settings-Screen.md:
+			# Settings Screen
+			
+			The Settings screen allows you to configure the global behavior of the MQS mod. You can access it from the "More Options" menu in the main `/mqs` GUI or by running the command `/mqs screen settings`.
+			
+			[Image of the Settings Screen]
+			
+			Each setting corresponds to an entry in the global `mqs_config.json` file. See the [[Configuration|Configuration]] page for more technical details.
+			
+			---
+			
+			### Available Settings
+			
+			The screen provides a simple toggle interface for the following options:
+			
+			*   **Log Redirection**
+			    *   **Description:** When enabled, all of Minecraft's internal logs (and output from scripts using `println`) are redirected to the [[The MQS Console|The-MQS-Console]].
+			    *   **Use Case:** This is incredibly useful for script developers who need to see debug messages and error logs without checking the game's log files.
+			    *   **Default:** Disabled.
+			
+			*   **Allow All Classes**
+			    *   **Description:** Toggles whether scripts are allowed to access any Java class on your system.
+			    *   **⚠️ Security Warning:** This is a dangerous setting. By default, MQS restricts scripts to a safe set of classes to prevent malicious code from running. Only enable this if you are a developer or if you absolutely trust every script you have installed.
+			    *   **Default:** Disabled.
+			
+			*   **Enable/Disable Toasts**
+			    *   **Description:** When enabled, a small notification ("toast") will appear in the corner of your screen whenever you enable or disable a script from the GUI.
+			    *   **Default:** Enabled.
+		The-Main-GUI.md:
+			The main MQS Graphical User Interface (GUI) is your central hub for managing all your scripts. It's designed to be simple and intuitive.
+			
+			### How to Open the GUI
+			
+			You can open the main GUI at any time by typing the following command in chat:
+			
+			`/mqs`
+			
+			You can also open it by pressing its dedicated keybind. See the [[Keybinds Screen|Keybinds-Screen]] page to learn how to configure it.
+			
+			---
+			
+			### GUI Overview
+			
+			Here is a breakdown of the main screen, which is based on `AllScriptsScreen.java` from the source code.
+			
+			[Image of the full AllScriptsScreen GUI]
+			
+			#### 1. Title
+			At the top, you'll see the title "My QOL Scripts," rendered with a rainbow effect.
+			
+			#### 2. Search Bar
+			Located below the title, the search bar allows you to quickly filter your scripts.
+			
+			*   **Functionality:** Simply start typing the name of a script, and the list will automatically update to show only matching results.
+			*   **Clear Button:** The `X` button to the right of the search bar will instantly clear your search query.
+			
+			[Image of the search bar and clear button]
+			
+			#### 3. Script List
+			This is the core of the GUI, displaying all your discovered scripts.
+			
+			*   **Pagination:** Only a few scripts are shown at a time. Use the "Previous" and "Next" buttons at the bottom to navigate through pages.
+			*   **Script Entry:** Each entry shows:
+			    *   **Module Name & Version:** The script's display name and version, as defined in its `@module` tag.
+			    *   **File Name:** The name of the `.js` file the script comes from.
+			    *   **Enable/Disable Toggle:** The switch on the right controls the script's state.
+			        *   **Green:** The script is currently active and running.
+			        *   **Red:** The script is disabled.
+			        *   Clicking the toggle will immediately enable or disable the script and show a small toast notification in the corner of your screen (if enabled in settings).
+			
+			[Image of a script entry, showing the name, file, and toggle]
+			
+			#### 4. Page Navigation
+			Below the script list, you'll find the pagination controls.
+			
+			*   **Previous / Next Buttons:** Click these to move between pages of scripts. The buttons will become inactive if there are no more pages in that direction.
+			*   **Page Counter:** The `(current / total)` text in the middle shows your current position in the list.
+			
+			[Image of the pagination controls]
+			
+			#### 5. Action Buttons
+			At the very bottom of the GUI, there is a row of action buttons for core MQS functions.
+			
+			[Image of the action buttons row]
+			
+			From left to right:
+			
+			*   **Refresh** (Icon: 🔄): Rescans the `my-qol-scripts/scripts/` folder. **Use this every time you add, remove, or update a script file while the game is running.** It will re-enable any scripts that were running before the refresh.
+			*   **Console** (Icon: 💻): Opens the [[The MQS Console|The-MQS-Console]], a powerful command-line interface for advanced control and debugging.
+			*   **All Off**: Immediately disables all currently running scripts. A quick way to turn everything off.
+			*   **More Options** (Icon: ⋮): Opens a new screen with more advanced options, including:
+			    *   [[Settings Screen|Settings-Screen]]
+			    *   [[Keybinds Screen|Keybinds-Screen]]
+			    *   Buttons to open your scripts and configs folders directly on your computer.
+			    *   A "Create Script" helper.
+			
+			---
+			
+			Now that you've mastered the main GUI, let's look at the in-game chat commands for more direct control.
+			
+			**➡️ Next Step: [[In-Game Commands|In-Game-Commands]]**
+		The-MQS-Console.md:
+			The MQS Console is a powerful, in-game command-line interface designed for advanced script management, debugging, and diagnostics. It provides more detailed logging than the standard chat and has its own set of specialized commands.
+			
+			### How to Open the Console
+			
+			You can open the console screen in two ways:
+			1.  **From the Main GUI:** Click the "Console" button (💻 icon) in the main `/mqs` menu.
+			2.  **Via Chat Command:** Type `/mqs screen console` in chat.
+			
+			[Image of the Console Screen]
+			
+			### Console Features
+			
+			*   **Live Log Tailing:** The console automatically scrolls to show the latest messages. You can stop this by scrolling up manually.
+			*   **Color-Coded Output:** Messages are colored based on their type (Info, Success, Error, Command) for easy readability.
+			*   **Command History:** Use the `Up Arrow` and `Down Arrow` keys to navigate through previously executed commands.
+			*   **Rich Output:** Unlike chat, the console can display multi-line output from commands like `help` and `list`.
+			
+			---
+			
+			### Console-Specific Commands
+			
+			The console has a unique set of commands that are not available in the regular chat. Type `help` in the console to see this list at any time.
+			
+			*Note: Some commands (like `list` or `enable`) behave similarly to their `/mqs script` counterparts, but are designed for the console's interface.*
+			
+			| Command | Usage | Description |
+			|---|---|---|
+			| `help` | `help` | Shows a list of all available console commands, their descriptions, and usage. |
+			| `clear` | `clear` | Clears all messages from the console screen. |
+			| `copytail` | `copytail <number=10>` | Copies the last `n` lines of console output to your clipboard. Defaults to 10 lines if no number is given. |
+			| `list` | `list` | Lists all available scripts and their status, without Minecraft's formatting codes. |
+			| `enable` | `enable <script_id>` | Enables a script. Supports script IDs with spaces if you wrap them in quotes (e.g., `enable "my script.js:My Script"`). |
+			| `disable` | `disable <script_id>` | Disables a running script. |
+			| `disableall` | `disableall` | Disables all currently running scripts. |
+			| `refresh` | `refresh` | Refreshes the script list from disk, disabling all running scripts. |
+			| `refreshandreenable` | `refreshandreenable` | Refreshes scripts and re-enables previously running ones. |
+			| `saveconfig` | `saveconfig <script_id>` | Saves the configuration for a specific running script. |
+			| `saveconfigs` | `saveconfigs` | Saves the configurations for all currently running scripts. |
+			| `logredirect` | `logredirect <true/false>` | Redirects Minecraft's internal logs (System.out, System.err, and SLF4J) to the MQS console. This is an **incredibly useful tool for script developers** to see detailed output and error messages from their scripts. |
+			| `allowallclasses` | `allowallclasses <true/false>` | **[DANGEROUS]** Toggles whether scripts are allowed to access all Java classes. By default, access is restricted for security. Only enable this if you fully trust every script you are running. A script reload (`refreshandreenable`) is required for this to take full effect. |
+			
+			---
+			
+			With the console mastered, let's look at how MQS is configured.
+			
+			**➡️ Next Step: [[Configuration|Configuration]]**
+		User-Guide.md:
+			# MQS User Guide
+			
+			Welcome to the user guide for My QOL Scripts! This section will walk you through everything you need to know to install the mod, manage scripts, and use its in-game features.
+			
+			Follow these guides in order to get a complete understanding of how MQS works from a user's perspective.
+			
+			---
+			
+			### Getting Started
+			
+			1.  **[[Installation|Installation]]**
+			    *   Step-by-step instructions on how to install the mod and its dependencies.
+			
+			2.  **[[Getting Started with Scripts|Getting-Started-with-Scripts]]**
+			    *   Learn what scripts are, where to find them, and how to add them to your game.
+			
+			### In-Game Features
+			
+			3.  **[[The Main GUI|The-Main-GUI]]**
+			    *   A detailed tour of the main script management screen, accessed with `/mqs`.
+			
+			4.  **[[Keybinds Screen|Keybinds-Screen]]**
+			    *   A guide on how to configure your script-provided keybinds.
+			
+			5.  **[[In-Game Commands|In-Game-Commands]]**
+			    *   A complete reference for all the chat commands MQS provides for managing scripts and accessing screens.
+			
+			6.  **[[The MQS Console|The-MQS-Console]]**
+			    *   An overview of the advanced console interface and its unique commands for power users and developers.
+			
+			### Configuration
+			
+			*   **[[Settings Screen|Settings-Screen]]**
+			    *   An explanation of the global mod settings available in the GUI.
+			
+			*   **[[Configuration|Configuration]]**
+			    *   A technical overview of the global and per-script configuration files.
+			
+			---
+			
+			### For Aspiring Developers
+			
+			Ready to start making your own scripts? Head over to the developer documentation!
+			
+			**➡️ [[Developer API Reference|API-Reference]]**

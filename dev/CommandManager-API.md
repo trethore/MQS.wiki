@@ -4,31 +4,34 @@ All commands created with this API are **client-side only**. They are never sent
 
 ### The Builder Pattern
 
-Creating a command in MQS uses a "builder" pattern. You start by creating a root builder and then chain methods together to define its structure and behavior.
+Creating a command in MQS uses a "builder" pattern. You start by creating a command node (a literal or an argument) and then chain methods like `.then()` and `.executes()` to define its structure and behavior.
 
 The main functions you'll use are:
-*   **`CommandManager.builder('name')`**: Creates the root builder for your command.
-*   **`.then(subBuilder)`**: Attaches a sub-command or argument.
-*   **`.executes(callback)`**: Defines the action to run when the command is executed.
+*   **`CommandManager.literal('name')`**: Creates a literal command node (e.g., `/greet` or `hello`).
+*   **`CommandManager.argument('name', type)`**: Creates an argument node (e.g., `<name>`).
+*   **`.then(subBuilder)`**: Attaches a sub-command or argument to the current node.
+*   **`.executes(callback)`**: Defines the action to run when the command is executed at this node.
 *   **`.suggests(callback)`**: (For arguments only) Provides tab-completion suggestions.
 *   **`CommandManager.register(builder)`**: Registers the final, constructed command.
 
 ### Command Structure Methods
 
-#### `CommandManager.builder('commandName')`
-This is the starting point for any new command.
-*   **`commandName`**: A string for the root name of your command (e.g., 'mycommand').
+#### `CommandManager.literal('commandName')`
+This is the starting point for any new command or a literal sub-command.
+*   **`commandName`** (string): The name of your command or sub-command (e.g., 'greet').
 *   **Returns:** A `CommandBuilder` instance.
+> Note: `CommandManager.builder('name')` is an alias for this function.
 
 #### `.then(otherBuilder)`
 This method nests another command builder within the current one, creating a subcommand structure.
-*   **`otherBuilder`**: Another `CommandBuilder` instance, typically created with `CommandManager.literal(...)` or `CommandManager.argument(...)`.
+*   **`otherBuilder`** (CommandBuilder): Another `CommandBuilder` instance, created with `CommandManager.literal(...)` or `CommandManager.argument(...)`.
 *   **Returns:** The original `CommandBuilder`, so you can continue chaining methods.
 
 #### `.executes(callback(context))`
 This defines what happens when a user presses Enter on the command.
-*   **`callback`**: A function that receives a `context` object as its argument.
-*   **`context`**: The `JSCommandContext` object, which gives you access to the command source and any arguments.
+*   **`callback`** (function): A function that receives a `context` object as its argument.
+*   **`context`** (JSCommandContext): An object giving you access to the command source and any arguments.
+> Note: `.exec()` is a convenient alias for `.executes()`.
 
 ### Arguments
 
@@ -36,24 +39,29 @@ To accept arguments, you use `CommandManager.argument()` and chain it with `.the
 
 #### `CommandManager.argument(name, type)`
 Creates an argument node.
-*   **`name`**: A string for the name of the argument (e.g., 'player'). This is used to retrieve its value from the context.
-*   **`type`**: The type of argument. This is specified using the `CommandManager.ArgType` object.
+*   **`name`** (string): A name for the argument (e.g., 'player'). This is used to retrieve its value from the context.
+*   **`type`** (string): The type of argument. This is specified using a string corresponding to an `ArgType`.
 
 #### `CommandManager.ArgType`
-This is a built-in object that holds all valid argument types.
+This is a conceptual object that holds all valid argument types. You provide them as strings.
 
-| Type | Description |
-|---|---|
-| `WORD` | A single word without spaces. |
-| `STRING` | A single word, or a quoted string. |
-| `GREEDY_STRING` | Consumes the rest of the command input as a single string. |
-| `INTEGER` | A 32-bit integer. |
-| `LONG` | A 64-bit integer. |
-| `FLOAT` | A single-precision floating-point number. |
-| `DOUBLE` | A double-precision floating-point number. |
-| `BOOLEAN` | `true` or `false`. |
+| Type String | Aliases | Description |
+|---|---|---|
+| `'word'` | | A single word without spaces. |
+| `'string'` | | A single word, or a quoted string. |
+| `'greedy'` | `'text'` | Consumes the rest of the command input as a single string. |
+| `'integer'` | `'int'` | A 32-bit integer. |
+| `'long'` | | A 64-bit integer. |
+| `'float'` | | A single-precision floating-point number. |
+| `'double'` | | A double-precision floating-point number. |
+| `'boolean'` | `'bool'`| `true` or `false`. |
 
-#### The `JSCommandContext` Object
+#### `.suggests(callback(context))`
+Provides tab-completion suggestions for an argument node.
+*   **`callback`** (function): A function that should return an `Array` of strings to be suggested.
+> Note: `.suggest()` is a convenient alias for `.suggests()`.
+
+### The `JSCommandContext` Object
 The `context` object passed to your `executes` and `suggests` callbacks is your tool for interacting with the command's state.
 
 *   `context.getSource()`: Returns the `FabricClientCommandSource`, which contains references to the client, player, etc.
@@ -65,76 +73,49 @@ The `context` object passed to your `executes` and `suggests` callbacks is your 
 
 ### Full Example
 
-Let's create a command `/waypoint` with the following features:
-*   `/waypoint set <name> [color]` - Sets a waypoint.
-*   `/waypoint list` - Lists all waypoints.
+Let's create a command `/greet` that can say hello to a player, with tab-completion for player names.
 
 ```javascript
-// @module(main='WaypointCmd', name='Waypoint Command', version='1.0.0')
+// @module(main=TestCommand, name=Test Command Module, version=0.0.1)
 
-// For tab-completion
-const COLORS = ['red', 'green', 'blue', 'yellow'];
-let waypoints = {};
-
-class WaypointCmd {
+class TestCommand {
     onEnable() {
-        const rootBuilder = CommandManager.builder('waypoint');
+        // A fake list of players for our tab-completion
+        const fakePlayerList = ["AwesomeDude", "CoolPlayer", "EpicGamer"];
 
-        // /waypoint set <name>
-        const setCommand = CommandManager.literal('set')
-            .then(
-                CommandManager.argument('name', CommandManager.ArgType.WORD)
-                    // The main .executes for `/waypoint set <name>`
-                    .executes(ctx => {
-                        const name = ctx.getArgumentAsString('name');
-                        const pos = ctx.getSource().getPlayer().getBlockPos();
-                        waypoints[name] = { pos: pos, color: 'white' };
-                        MQSUtils.Chat.addSuccessChatMessage(`Waypoint '${name}' set at ${pos.getX()}, ${pos.getY()}, ${pos.getZ()}`);
-                    })
-                    // Now, add an optional [color] argument
-                    .then(
-                        CommandManager.argument('color', CommandManager.ArgType.WORD)
-                            .suggests(ctx => COLORS) // Provide tab-completion
-                            .executes(ctx => {
-                                const name = ctx.getArgumentAsString('name');
-                                const color = ctx.getArgumentAsString('color');
-                                const pos = ctx.getSource().getPlayer().getBlockPos();
-                                waypoints[name] = { pos: pos, color: color };
-                                MQSUtils.Chat.addSuccessChatMessage(`Waypoint '${name}' set with color '${color}'!`);
-                            })
-                    )
-            );
-
-        // /waypoint list
-        const listCommand = CommandManager.literal('list')
+        const rootBuilder = CommandManager.literal('greet')
+            // The action for just typing `/greet`
             .executes(ctx => {
-                const names = Object.keys(waypoints);
-                if (names.length === 0) {
-                    MQSUtils.Chat.addInfoChatMessage("No waypoints set.");
-                    return;
-                }
-                MQSUtils.Chat.addInfoChatMessage("--- Waypoints ---");
-                names.forEach(name => {
-                    const wp = waypoints[name];
-                    MQSUtils.Chat.addRawMessage(`- ${name} [${wp.color}] at ${wp.pos.getX()}, ${wp.pos.getY()}, ${wp.pos.getZ()}`);
-                });
+                MQSUtils.Chat.addInfoChatMessage("Please provide a subcommand, like 'hello'.");
             });
 
-        // Assemble the command
-        rootBuilder.then(setCommand).then(listCommand);
+        const helloCommand = CommandManager.literal('hello')
+            .then(
+                CommandManager.argument('name', 'word') // Using the 'word' ArgType
+                    // Provide suggestions for the 'name' argument
+                    .suggests(ctx => fakePlayerList)
+                    // The action for `/greet hello <name>`
+                    .executes(ctx => {
+                        const name = ctx.getArgumentAsString('name');
+                        const message = `Hello ${name}! Welcome!`;
+                        MQSUtils.Chat.addSuccessChatMessage(message);
+                    })
+            );
 
-        // Register it!
+        // Assemble the command by adding 'hello' as a subcommand of 'greet'
+        rootBuilder.then(helloCommand);
+
+        // Register the final command structure
         CommandManager.register(rootBuilder);
     }
 
     onDisable() {
-        // Unregister the command to clean up
-        CommandManager.unregister('waypoint');
-        waypoints = {}; // Clear data
+        // It's crucial to unregister the command to clean up properly.
+        CommandManager.unregister('greet');
     }
 }
 
-exportModule(WaypointCmd);
+exportModule(TestCommand);
 ```
 
 ### Unregistering Commands
@@ -142,7 +123,7 @@ exportModule(WaypointCmd);
 It is crucial to unregister your commands in `onDisable()` to prevent them from persisting after your script is disabled.
 
 *   `CommandManager.unregister('commandName')`: Unregisters a root command and all its sub-commands.
-*   `CommandManager.unregisterAll()`: Unregisters all commands owned by the current script.
+*   `CommandManager.unregisterAll()`: Unregisters all commands owned by the current script. This is often the easiest and safest option for cleanup.
 
 ---
 

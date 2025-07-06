@@ -5,7 +5,7 @@ The `KeybindManager` API allows you to register custom keybinds that can trigger
 Like the `EventManager`, the `KeybindManager` API is straightforward and consists of two main functions:
 
 *   **`KeybindManager.register(...)`**: Creates and registers a new keybind.
-*   **`KeybindManager.unregister('name')`**: Removes a keybind.
+*   **`KeybindManager.unregister(...)`**: Removes a keybind.
 
 #### `KeybindManager.register(name, defaultKey, callback, [isRepeatable], [debounceMs])`
 
@@ -23,48 +23,51 @@ This function removes a keybind that you previously registered. You **must** cal
 
 *   **`name`** (string): The name of the keybind you want to unregister. This must match the name you used to register it.
 
-You can also call `KeybindManager.unregister()` with no arguments to unregister all keybinds owned by the current script.
+You can also call `KeybindManager.unregisterAll()` with no arguments to unregister all keybinds owned by the current script.
 
 ---
 
-### Example: A Simple Toggle Keybind
+### Example: A Repeatable Action Keybind
 
-This script registers a keybind that toggles a boolean flag and prints its status to the chat.
+This script registers a keybind (`B`) that, when held down, will continuously send a message to the chat.
 
 ```javascript
-// @module(main='ToggleKeybind', name='Toggle Keybind Script', version='1.0.0')
+// @module(main=TestKeybind, name=Test Keybind Module, version=0.0.1)
 
-// We'll use the 'G' key as our default.
-// You can find key codes here: https://www.glfw.org/docs/latest/group__keys.html
-// Or by searching for "GLFW Key Codes".
-const KEY_G = 71;
+const MinecraftClient = net.minecraft.client.MinecraftClient;
+const Text = net.minecraft.text.Text;
 
-class ToggleKeybind {
-    isToggled = false;
+// The GLFW key code for the 'B' key.
+const KEY_CODE_B = 66;
 
-    toggleAction = () => {
-        this.isToggled = !this.isToggled;
-        const status = this.isToggled ? "§aON" : "§cOFF";
-        MQSUtils.Chat.addInfoChatMessage(`My feature is now ${status}`);
-    };
+class TestKeybind {
+    mc;
 
     onEnable() {
+        println("Hello from Test Keybind Module!");
+        this.mc = MinecraftClient.getInstance();
+
         // Register the keybind.
-        // It's not repeatable, so the action only fires once per press.
         KeybindManager.register(
-            'Toggle My Feature', // Name displayed in the GUI
-            KEY_G,               // Default key
-            this.toggleAction    // Function to call
+            "test_keybind",     // Name for the GUI
+            KEY_CODE_B,         // Default key is 'B'
+            this.onKeyPress.bind(this),
+            true                // isRepeatable is true, so it fires while held
         );
     }
 
     onDisable() {
-        // IMPORTANT: Always unregister your keybinds!
-        KeybindManager.unregister('Toggle My Feature');
+        println("Goodbye from Test Keybind Module!");
+        // It's crucial to unregister the keybind to clean up properly.
+        KeybindManager.unregister("test_keybind");
+    }
+
+    onKeyPress() {
+        this.mc.player.sendMessage(Text.literal("Key 'B' is being held down!"), false);
     }
 }
 
-exportModule(ToggleKeybind);
+exportModule(TestKeybind);
 ```
 
 ### How to Find Key Codes

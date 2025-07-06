@@ -42,69 +42,39 @@ Forces the current in-memory configuration to be written to its JSON file on the
 
 ---
 
-### Example: A Home Command
+### Example: Greeting with a Saved Name
 
-This script creates a `/home` command that saves the player's position and a `/sethome` command to update it. This data will persist even after restarting the game.
+This script greets the player using a name stored in the configuration. The first time it runs, it will use the default name "Toto". If you uncomment the `ConfigManager.set` line, it will save "Tata" as the name, and on subsequent enables, it will greet "Tata".
 
 ```javascript
-// @module(main='HomeCommand', name='Home Command Script', version='1.0.0')
+// @module(main=TestConfigModule, name=Test Config Module, version=0.0.1)
 
-class HomeCommand {
+const MinecraftClient = net.minecraft.client.MinecraftClient;
+const Text = net.minecraft.text.Text;
+
+class TestConfigModule {
     onEnable() {
-        // Command: /sethome
-        const setHomeBuilder = CommandManager.builder('sethome')
-            .executes(ctx => {
-                const player = ctx.getSource().getPlayer();
-                const pos = player.getPos(); // A Vec3d object
+        println("Hello from Test Config Module!");
 
-                // We can't save the Vec3d object directly, so we store its components.
-                const homePosition = {
-                    x: pos.getX(),
-                    y: pos.getY(),
-                    z: pos.getZ(),
-                    world: player.getWorld().getRegistryKey().getValue().toString()
-                };
+        // Get the 'name' from config. If it doesn't exist, default to "Toto".
+        const name = ConfigManager.get("name", "Toto");
 
-                // Use ConfigManager to save the position object
-                ConfigManager.set('homePos', homePosition);
-                MQSUtils.Chat.addSuccessChatMessage("Home position set!");
-            });
+        // Uncomment the line below to change the saved name to "Tata".
+        // The new name will be used the next time this script is enabled.
+        // ConfigManager.set("name", "Tata");
 
-        // Command: /home
-        const homeBuilder = CommandManager.builder('home')
-            .executes(ctx => {
-                // Use get() with a default value of null
-                const savedPos = ConfigManager.get('homePos', null);
-
-                if (savedPos === null) {
-                    MQSUtils.Chat.addErrorChatMessage("Home not set! Use /sethome first.");
-                    return;
-                }
-
-                // Make sure we're in the right dimension
-                const player = ctx.getSource().getPlayer();
-                const currentWorld = player.getWorld().getRegistryKey().getValue().toString();
-                if (currentWorld !== savedPos.world) {
-                    MQSUtils.Chat.addErrorChatMessage(`You can only teleport to your home from the ${savedPos.world} dimension.`);
-                    return;
-                }
-
-                MQSUtils.Chat.addInfoChatMessage(`Teleporting to home...`);
-                // Use the built-in /tp command to teleport
-                ctx.getSource().getMinecraftClient().getNetworkHandler().sendChatCommand(`tp @s ${savedPos.x} ${savedPos.y} ${savedPos.z}`);
-            });
-
-        CommandManager.register(setHomeBuilder);
-        CommandManager.register(homeBuilder);
+        const mc = MinecraftClient.getInstance();
+        mc.player.sendMessage(Text.literal(`Hello ${name}`), false);
     }
 
     onDisable() {
-        CommandManager.unregister('sethome');
-        CommandManager.unregister('home');
+        println("Goodbye from Test Config Module!");
+        // The config is saved automatically when the game closes,
+        // but you can call ConfigManager.save() here if needed.
     }
 }
 
-exportModule(HomeCommand);
+exportModule(TestConfigModule);
 ```
 
 ---

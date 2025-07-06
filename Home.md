@@ -11,7 +11,7 @@ Whether you want to simply download and use pre-made scripts from the community 
 
 ### Perfomances
 
-If you have issues with perfomances using the mod please take a look on [Performance-Tuning|Performance-Tuning]
+If you have issues with perfomances using the mod please take a look on [[Performance-Tuning|Performance-Tuning]]
 
 ### Key Features
 
