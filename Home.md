@@ -23,9 +23,9 @@ Whether you want to simply download and use pre-made scripts from the community 
 
 **For Users:**
 
-*   **[[User Guide|user/User-Guide]]**: ➡️ The complete guide for installing the mod, managing scripts, and using all its features.
+*   **[[User Guide|User-Guide]]**: ➡️ The complete guide for installing the mod, managing scripts, and using all its features.
 <br/>
 
 **For Developers:**
 
-*   **[[API Reference|dev/API-Reference]]**: 📖 The complete technical documentation for the MQS scripting APIs.
+*   **[[API Reference|API-Reference]]**: 📖 The complete technical documentation for the MQS scripting APIs.
