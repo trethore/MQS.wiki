@@ -27,7 +27,7 @@ If you don't already have Fabric installed for Minecraft 1.21.4, follow these in
 
 You need two files: **Fabric API** and **MQS**.
 
-1.  Download the **Fabric API** for Minecraft `1.21.4`. You can find it on [CurseForge](https://www.curseforge.com/minecraft/mc-mods/fabric-api/files) or [Modrinth](https://modrinth.com/mod/fabric-api/versions).
+1.  Download the **Fabric API** for Minecraft `1.21.4`. You can find it on [Modrinth](https://modrinth.com/mod/fabric-api/versions?c=release&g=1.21.4).
 2.  Download the latest version of **My QOL Scripts (MQS)** for Minecraft `1.21.4` from the location of your choice.
 
 You should now have two `.jar` files.
